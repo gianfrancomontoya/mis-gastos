@@ -6,7 +6,7 @@ import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, 
 import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv } from './io.js';
 import { donut, monthBars } from './charts.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: '', cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };

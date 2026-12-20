@@ -68,6 +68,7 @@ textarea { font-family: ui-monospace, Menlo, monospace; font-size: 14px; resize:
 .welcome h1 { font-size: 26px; margin: 10px 0 4px; }
 .logo { width: 76px; height: 76px; margin: 0 auto; border-radius: 22px; background: var(--accent); color: #fff; font-weight: 800; font-size: 30px; display: grid; place-items: center; letter-spacing: -1px; }
 input.pin { font-size: 22px; letter-spacing: .3em; text-align: center; }
+input.pin::placeholder { letter-spacing: normal; font-size: 16px; }
 
 /* Inicio */
 .kpi-row { display: flex; gap: 12px; } .kpi-row > * { flex: 1; } .kpi-row.sm { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; }
