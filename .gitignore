@@ -1,0 +1,6 @@
+# Nunca subir datos personales
+*.csv
+*.json
+!manifest.webmanifest
+mis-gastos-respaldo-*
+.DS_Store
