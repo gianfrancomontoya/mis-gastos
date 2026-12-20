@@ -1,0 +1,164 @@
+// Modelo de datos y cálculos. Montos en céntimos (enteros positivos); el tipo define el signo.
+import { uid, monthKey, norm, today, shiftMonth, daysInMonth } from './util.js';
+
+export const TYPES = {
+  expense: { label: 'Gasto', sign: -1, counted: true },
+  income: { label: 'Ingreso', sign: 1, counted: true },
+  transfer: { label: 'Transferencia', sign: 0, counted: false },
+  lend: { label: 'Préstamo dado', sign: -1, counted: false },     // dinero que prestaste (no es gasto)
+  reimburse: { label: 'Te devolvieron', sign: 1, counted: false }, // cobro de una división o préstamo (no es ingreso)
+  repay: { label: 'Pagaste una deuda', sign: -1, counted: false },
+};
+
+export const PALETTE = ['#2a9d8f', '#e76f51', '#f4a261', '#e9c46a', '#8ab17d', '#5e81ac', '#b5838d', '#6d597a', '#ef476f', '#118ab2', '#06a77d', '#c77dff', '#ff8fab', '#9c6644', '#4d908e', '#577590', '#f9844a', '#90be6d'];
+
+const ICONS = {
+  casa: '🏠', comida: '🛒', comunicaciones: '📱', deportes: '⚽', entretenimiento: '🎬', higiene: '🧴', mascotas: '🐾',
+  regalos: '🎁', restaurante: '🍽️', ropa: '👕', salud: '💊', taxi: '🚕', transporte: '🚌', viajes: '✈️', educacion: '📚',
+  servicios: '💡', otros: '📦', sueldo: '💼', 'trabajos extra': '🧾', 'regalos recibidos': '🎉', 'otros ingresos': '💰', ventas: '🏷️',
+};
+export function guessIcon(name, type) { return ICONS[norm(name)] || (type === 'income' ? '💰' : '🏷️'); }
+
+export function newState() {
+  const st = { v: 1, accounts: [], categories: [], txns: [], debts: [], budgets: {}, recurring: [], dismissedRecurring: [],
+    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, createdAt: new Date().toISOString() } };
+  const exp = ['Comida', 'Restaurante', 'Transporte', 'Taxi', 'Casa', 'Servicios', 'Salud', 'Higiene', 'Ropa', 'Entretenimiento',
+    'Comunicaciones', 'Regalos', 'Deportes', 'Mascotas', 'Viajes', 'Educación', 'Otros'];
+  const inc = ['Sueldo', 'Trabajos extra', 'Regalos recibidos', 'Otros ingresos'];
+  exp.forEach((n, i) => st.categories.push({ id: uid(), name: n, type: 'expense', icon: guessIcon(n, 'expense'), color: PALETTE[i % PALETTE.length] }));
+  inc.forEach((n, i) => st.categories.push({ id: uid(), name: n, type: 'income', icon: guessIcon(n, 'income'), color: PALETTE[(i + 6) % PALETTE.length] }));
+  ['Efectivo', 'Yape', 'Tarjeta de débito'].forEach((n, i) => st.accounts.push({ id: uid(), name: n, initial: 0, color: PALETTE[i * 3] }));
+  return st;
+}
+
+// Migraciones futuras van aquí
+export function upgrade(st) {
+  st.dismissedRecurring ||= []; st.debts ||= []; st.recurring ||= []; st.budgets ||= {};
+  st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, ...(st.settings || {}) };
+  return st;
+}
+
+export const byId = (arr, id) => arr.find(x => x.id === id);
+export function findCategory(st, name, type) {
+  const n = norm(name); return st.categories.find(c => norm(c.name) === n && (!type || c.type === type));
+}
+export function findAccount(st, name) { const n = norm(name); return st.accounts.find(a => norm(a.name) === n); }
+export function ensureCategory(st, name, type) {
+  let c = findCategory(st, name, type);
+  if (!c) { c = { id: uid(), name: name.trim(), type, icon: guessIcon(name, type), color: PALETTE[st.categories.length % PALETTE.length] }; st.categories.push(c); }
+  else if (c.archived) delete c.archived;
+  return c;
+}
+export function ensureAccount(st, name) {
+  let a = findAccount(st, name);
+  if (!a) { a = { id: uid(), name: name.trim(), initial: 0, color: PALETTE[(st.accounts.length * 3) % PALETTE.length] }; st.accounts.push(a); }
+  return a;
+}
+
+// Lo que cuenta como gasto tuyo: si dividiste, solo tu parte.
+export function countedAmount(t) { return t.split ? t.split.mine : t.amount; }
+
+export function accountBalances(st) {
+  const bal = Object.fromEntries(st.accounts.map(a => [a.id, a.initial || 0]));
+  for (const t of st.txns) {
+    if (t.type === 'transfer') { if (t.accountId in bal) bal[t.accountId] -= t.amount; if (t.toAccountId in bal) bal[t.toAccountId] += t.amount; }
+    else if (t.accountId in bal) bal[t.accountId] += TYPES[t.type].sign * t.amount;
+  }
+  return bal;
+}
+
+export function monthTotals(st, mk) {
+  let exp = 0, inc = 0; const byCat = {};
+  for (const t of st.txns) {
+    if (monthKey(t.date) !== mk) continue;
+    if (t.type === 'expense') { const a = countedAmount(t); exp += a; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + a; }
+    else if (t.type === 'income') { inc += t.amount; }
+  }
+  return { exp, inc, byCat };
+}
+
+export function incomeByCat(st, mk) {
+  const byCat = {};
+  for (const t of st.txns) if (t.type === 'income' && monthKey(t.date) === mk) byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
+  return byCat;
+}
+
+export function budgetStatus(st, mk) {
+  const { byCat } = monthTotals(st, mk);
+  const out = [];
+  for (const [catId, limit] of Object.entries(st.budgets)) {
+    if (!limit) continue; const cat = byId(st.categories, catId); if (!cat || cat.archived) continue;
+    const spent = byCat[catId] || 0; const pct = spent / limit;
+    out.push({ cat, limit, spent, pct, level: pct >= 1 ? 'over' : pct >= 0.8 ? 'warn' : 'ok' });
+  }
+  return out.sort((a, b) => b.pct - a.pct);
+}
+
+// Deudas: saldo pendiente por persona. Positivo = te debe; negativo = le debes.
+export function debtOpen(d) { return d.amount - (d.payments || []).reduce((s, p) => s + p.amount, 0); }
+export function peopleBalances(st) {
+  const m = new Map();
+  for (const d of st.debts) {
+    const open = debtOpen(d); if (open <= 0) continue;
+    const key = norm(d.person);
+    const cur = m.get(key) || { person: d.person, owedToMe: 0, iOwe: 0, debts: [] };
+    if (d.direction === 'owed_to_me') cur.owedToMe += open; else cur.iOwe += open;
+    cur.debts.push(d); m.set(key, cur);
+  }
+  return [...m.values()].sort((a, b) => (b.owedToMe - b.iOwe) - (a.owedToMe - a.iOwe));
+}
+export function knownPeople(st) {
+  const set = new Map(); for (const d of st.debts) set.set(norm(d.person), d.person); return [...set.values()].sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+// ---------- Gastos fijos: solo como sugerencias que confirmas ----------
+export function recurringDue(st, ref = today()) {
+  const mk = monthKey(ref); const day = Number(ref.slice(8, 10));
+  const out = [];
+  for (const r of st.recurring) {
+    if (r.paused) continue;
+    for (const m of [shiftMonth(mk, -1), mk]) {
+      if (r.startMonth && m < r.startMonth) continue;
+      if ((r.done || []).includes(m) || (r.skipped || []).includes(m)) continue;
+      const dueDay = Math.min(r.day, daysInMonth(m));
+      const isDue = m < mk || dueDay <= day + 3; // aparece 3 días antes
+      if (isDue) out.push({ r, month: m, date: `${m}-${String(dueDay).padStart(2, '0')}` });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Detecta posibles gastos fijos en tu historial: misma nota y categoría en 3+ de los últimos 6 meses con monto parecido.
+export function detectRecurring(st, ref = today()) {
+  const mk = monthKey(ref); const from = shiftMonth(mk, -6);
+  const groups = new Map();
+  for (const t of st.txns) {
+    if (t.type !== 'expense' || !t.note) continue;
+    const m = monthKey(t.date); if (m < from || m >= mk) continue;
+    const key = t.categoryId + '|' + norm(t.note);
+    const g = groups.get(key) || { note: t.note, categoryId: t.categoryId, accountId: t.accountId, months: new Map() };
+    const e = g.months.get(m) || { amount: 0, days: [] }; e.amount += t.amount; e.days.push(Number(t.date.slice(8)));
+    g.months.set(m, e); groups.set(key, g);
+  }
+  const existing = new Set(st.recurring.map(r => r.categoryId + '|' + norm(r.name)));
+  const dismissed = new Set(st.dismissedRecurring || []);
+  const out = [];
+  for (const [key, g] of groups) {
+    if (g.months.size < 3 || existing.has(key) || dismissed.has(key)) continue;
+    const amts = [...g.months.values()].map(e => e.amount).sort((a, b) => a - b);
+    const med = amts[Math.floor(amts.length / 2)];
+    const similar = amts.filter(a => Math.abs(a - med) <= Math.max(med * 0.25, 100)).length;
+    // Si en un mes se repite muchas veces (ej. pasajes diarios), no es un gasto fijo mensual
+    const perMonth = [...g.months.values()].map(e => e.days.length);
+    if (similar < 3 || Math.max(...perMonth) > 2) continue;
+    const days = [...g.months.values()].flatMap(e => e.days).sort((a, b) => a - b);
+    out.push({ key, name: g.note, categoryId: g.categoryId, accountId: g.accountId, amount: med, day: days[Math.floor(days.length / 2)], months: g.months.size });
+  }
+  return out.sort((a, b) => b.months - a.months || b.amount - a.amount).slice(0, 8);
+}
+
+export function addTxn(st, t) {
+  const txn = { id: uid(), createdAt: new Date().toISOString(), note: '', ...t };
+  st.txns.push(txn); return txn;
+}
+export function sortTxns(arr) { return arr.sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || '')); }

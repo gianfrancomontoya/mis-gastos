@@ -1,0 +1,47 @@
+# Formato "Pegar desde Claude" (Mis Gastos v1)
+
+Claude genera estas líneas en el chat; Gianfranco las copia y las pega en
+**Más → Pegar desde Claude**. La app muestra una vista previa y nada se guarda
+hasta que él toca "Guardar".
+
+Un movimiento por línea, campos separados por `|`. Líneas vacías o que empiezan
+con `#` se ignoran. Moneda: soles (PEN) siempre.
+
+```
+fecha | gasto | monto | categoría | cuenta | nota
+fecha | ingreso | monto | categoría | cuenta | nota
+fecha | transferencia | monto | Origen > Destino | nota
+fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana 30, Luis 30
+fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana, Luis
+```
+
+- **fecha**: `AAAA-MM-DD`, `hoy` o `ayer` (también acepta `d/m/aaaa`).
+- **tipo**: `gasto`, `ingreso` o `transferencia`.
+- **monto**: positivo, con punto decimal (`15.50`); acepta coma (`15,50`) y `S/`.
+- **categoría / cuenta**: se comparan sin importar mayúsculas ni tildes. Si no
+  existen, la vista previa avisa que se crearán (útil para detectar errores de
+  escritura). Usa los nombres que ya tiene en la app.
+- **nota**: texto libre, opcional.
+- **dividir** (solo gastos, siempre al final): con montos = lo que debe cada
+  persona; sin montos = partes iguales entre él y los nombrados. La app registra
+  el gasto completo en su cuenta, cuenta como gasto solo su parte y anota a cada
+  persona en Divisiones como "te debe".
+
+Categorías por defecto. Gastos: Comida, Restaurante, Transporte, Taxi, Casa,
+Servicios, Salud, Higiene, Ropa, Entretenimiento, Comunicaciones, Regalos,
+Deportes, Mascotas, Viajes, Educación, Otros. Ingresos: Sueldo, Trabajos extra,
+Regalos recibidos, Otros ingresos. Cuentas por defecto: Efectivo, Yape, Tarjeta
+de débito. Él puede haber creado, renombrado o unido otras: si no estás seguro,
+pregúntale o pídele que mire la lista al pie de la pantalla "Pegar desde Claude".
+
+Ejemplo:
+
+```
+hoy | gasto | 14.50 | Restaurante | Efectivo | Menú
+hoy | gasto | 2.50 | Transporte | Efectivo | Pasaje
+ayer | ingreso | 2500 | Sueldo | Tarjeta de débito | Sueldo diciembre
+2026-12-18 | gasto | 90 | Restaurante | Yape | Cena cumple | dividir: Ana 30, Luis 30
+2026-12-18 | transferencia | 100 | Efectivo > Yape | Recarga
+```
+
+Entrega las líneas en un solo bloque de código para que pueda copiarlas de una vez.

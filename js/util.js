@@ -1,0 +1,123 @@
+// Utilidades generales. Todo el DOM se construye con textContent: nunca innerHTML con datos.
+export function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked') el.checked = !!v;
+      else if (k === 'dataset') Object.assign(el.dataset, v);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  append(el, children);
+  return el;
+}
+function append(el, children) {
+  for (const c of children) {
+    if (c === null || c === undefined || c === false) continue;
+    if (Array.isArray(c)) append(el, c);
+    else if (c instanceof Node) el.appendChild(c);
+    else el.appendChild(document.createTextNode(String(c)));
+  }
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+export function s(tag, attrs, ...children) {
+  const el = document.createElementNS(SVGNS, tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) el.setAttribute(k, String(v));
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+export function uid() {
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- Dinero (siempre en céntimos enteros) ----------
+const fmt = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', minimumFractionDigits: 2 });
+const fmt0 = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 0 });
+export function money(cents, opts = {}) {
+  const v = (cents || 0) / 100;
+  const out = (opts.short && Math.abs(v) >= 1000 ? fmt0 : fmt).format(v);
+  return out.replace(/\u00a0/g, ' ');
+}
+export function signedMoney(cents) {
+  return (cents > 0 ? '+' : cents < 0 ? '−' : '') + money(Math.abs(cents));
+}
+// Acepta "15", "15.5", "15,50", "1,234.50", "1.234,50", "S/ 20". Devuelve céntimos o null.
+export function parseAmount(raw) {
+  if (raw === null || raw === undefined) return null;
+  let t = String(raw).trim().replace(/^s\/\.?\s*/i, '').replace(/\s/g, '');
+  if (!t) return null;
+  let neg = false;
+  if (t.startsWith('-') || t.startsWith('−')) { neg = true; t = t.slice(1); }
+  if (!/^[0-9.,]+$/.test(t)) return null;
+  const lastDot = t.lastIndexOf('.'), lastComma = t.lastIndexOf(',');
+  let intPart = t, dec = '';
+  if (lastDot >= 0 && lastComma >= 0) {
+    const sep = Math.max(lastDot, lastComma);
+    intPart = t.slice(0, sep); dec = t.slice(sep + 1);
+  } else if (lastDot >= 0 || lastComma >= 0) {
+    const sep = Math.max(lastDot, lastComma);
+    const after = t.slice(sep + 1);
+    const count = t.split(t[sep]).length - 1;
+    if (count === 1 && after.length >= 1 && after.length <= 2) { intPart = t.slice(0, sep); dec = after; }
+    else if (after.length === 3) { intPart = t; dec = ''; }
+    else if (count === 1) { intPart = t.slice(0, sep); dec = after; }
+    else return null;
+  }
+  intPart = intPart.replace(/[.,]/g, '');
+  if (dec.length > 2) return null;
+  if (!/^\d*$/.test(intPart) || !/^\d*$/.test(dec)) return null;
+  const cents = parseInt(intPart || '0', 10) * 100 + parseInt((dec + '00').slice(0, 2), 10);
+  if (!Number.isFinite(cents)) return null;
+  return neg ? -cents : cents;
+}
+export function centsToInput(c) { return (c / 100).toFixed(2); }
+
+// ---------- Fechas (YYYY-MM-DD en hora local) ----------
+export function isoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function today() { return isoDate(new Date()); }
+export function addDays(iso, n) { const d = parseIso(iso); d.setDate(d.getDate() + n); return isoDate(d); }
+export function parseIso(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
+export function validIso(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const d = parseIso(iso); return isoDate(d) === iso;
+}
+export function monthKey(iso) { return iso.slice(0, 7); }
+export function shiftMonth(mk, n) {
+  const [y, m] = mk.split('-').map(Number); const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+export function monthName(mk, short = false) {
+  const [y, m] = mk.split('-').map(Number);
+  return short ? `${MES_C[m - 1]} ${String(y).slice(2)}` : `${MESES[m - 1]} ${y}`;
+}
+export function dayLabel(iso) {
+  const t = today();
+  if (iso === t) return 'Hoy';
+  if (iso === addDays(t, -1)) return 'Ayer';
+  const d = parseIso(iso);
+  const base = `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
+  return (d.getFullYear() !== new Date().getFullYear() ? `${base} de ${d.getFullYear()}` : base).replace(/^./, c => c.toUpperCase());
+}
+export function shortDate(iso) { const d = parseIso(iso); return `${d.getDate()} ${MES_C[d.getMonth()]} ${d.getFullYear()}`; }
+export function daysInMonth(mk) { const [y, m] = mk.split('-').map(Number); return new Date(y, m, 0).getDate(); }
+
+// Normaliza texto para comparar (sin tildes, minúsculas, espacios simples)
+export function norm(t) {
+  return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }

@@ -1,0 +1,32 @@
+# Mis Gastos
+
+App personal de gastos e ingresos en soles, para iPhone (web app instalable).
+Reemplaza a Monefy.
+
+- **Privada**: no hay servidor, cuentas ni analítica. Los datos viven solo en el
+  teléfono, en IndexedDB, cifrados con AES-256-GCM. La clave de datos se envuelve
+  con una clave derivada del PIN (PBKDF2-SHA256, 600.000 rondas).
+- **Sin conexiones externas**: Content-Security-Policy estricta (`default-src 'none'`,
+  `connect-src 'self'`), sin scripts ni fuentes de terceros. Funciona sin internet
+  gracias a un service worker que solo guarda los archivos de la app.
+- **Este repositorio solo tiene código.** Nunca subas aquí respaldos ni CSV
+  (el `.gitignore` los bloquea).
+
+## Funciones
+Registro rápido (gasto, ingreso, transferencia), cuentas con saldo, divisiones y
+préstamos, presupuestos mensuales con avisos, gastos fijos como sugerencias que se
+confirman, reportes por mes y categoría, búsqueda y filtros, importación desde
+Monefy (CSV, sin duplicar), pegado de movimientos generados por Claude
+(ver `FORMATO-PEGAR.md`), respaldo cifrado, exportación CSV, bloqueo con PIN y
+bloqueo automático.
+
+## Instalar en iPhone
+1. Abrir la dirección de la app en **Safari**.
+2. Compartir → **Agregar a pantalla de inicio**.
+3. Abrir desde el ícono y crear el PIN. (Los datos de Safari y los de la app
+   del ícono son independientes en iOS.)
+
+## Desarrollo
+Archivos estáticos, sin compilación. Para probar en local:
+`python3 -m http.server` y abrir `http://localhost:8000`.
+Al publicar una versión nueva, cambiar `VERSION` en `sw.js` y `APP_VERSION` en `js/app.js`.
