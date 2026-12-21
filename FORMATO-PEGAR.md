@@ -26,6 +26,10 @@ fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana, Luis
   existen, la vista previa avisa que se crearán (útil para detectar errores de
   escritura). Usa los nombres que ya tiene en la app.
 - **nota**: texto libre, opcional.
+- **dólares**: el monto va en la moneda de la cuenta (si la cuenta es en dólares, el
+  monto es en dólares). Para un cambio de moneda usa `transferencia` y agrega al final
+  `| recibí 186` con lo que llegó a la otra cuenta; si no lo pones, la app usa su tipo
+  de cambio guardado. Las divisiones (`dividir:`) solo se aplican a cuentas en soles.
 - **tarjetas de crédito**: son cuentas. Una compra con tarjeta es `gasto` con la tarjeta
   como cuenta. Pagar la tarjeta es `transferencia` del banco a la tarjeta
   (`BCP > Visa BCP`), nunca un gasto, para no contar dos veces.
@@ -49,6 +53,7 @@ hoy | gasto | 2.50 | Transporte | Efectivo | Pasaje
 ayer | ingreso | 2500 | Sueldo | Tarjeta de débito | Sueldo diciembre
 2026-12-18 | gasto | 90 | Restaurante | Yape | Cena cumple | dividir: Ana 30, Luis 30
 2026-12-18 | transferencia | 100 | Efectivo > Yape | Recarga
+2026-12-19 | transferencia | 50 | Dólares > BCP | Cambio | recibí 186
 2026-12-01 | me debe | 884.85 | Ana | Deuda anterior
 2026-12-15 | le debo | 13.90 | Ana | taxi regreso casino
 ```

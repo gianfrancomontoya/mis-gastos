@@ -141,7 +141,9 @@ export function parsePaste(st, text) {
       if (m.length !== 2 || !m[0] || !m[1]) { item.error = 'usa "Origen > Destino"'; return; }
       if (norm(m[0]) === norm(m[1])) { item.error = 'origen y destino iguales'; return; }
       m.forEach(a => { if (!findAccount(st, a)) newAccs.add(a); });
-      Object.assign(item, { ok: true, txn: { type, date, amount, from: m[0], to: m[1], note: f[4] || '' } });
+      let toAmount = null; const rest = f.slice(4); const ri = rest.findIndex(x => /^recib[ií](?=[\s:]|$)/i.test(x));
+      if (ri >= 0) { toAmount = parseAmount(rest[ri].replace(/^recib[ií]\s*:?\s*/i, '').replace(/^US\$\s*/i, '')); if (!toAmount || toAmount <= 0) { item.error = 'monto recibido inválido'; return; } rest.splice(ri, 1); }
+      Object.assign(item, { ok: true, txn: { type, date, amount, from: m[0], to: m[1], toAmount, note: rest.join(' | ') } });
       return;
     }
     if (f.length < 5) { item.error = 'falta la cuenta'; return; }
@@ -170,10 +172,19 @@ export function applyPaste(st, parsed) {
       continue;
     }
     if (x.type === 'transfer') {
-      addTxn(st, { type: 'transfer', amount: x.amount, date: x.date, accountId: ensureAccount(st, x.from).id, toAccountId: ensureAccount(st, x.to).id, note: x.note, source: 'claude', batch });
+      const fa = ensureAccount(st, x.from), ta = ensureAccount(st, x.to);
+      const t = { type: 'transfer', amount: x.amount, date: x.date, accountId: fa.id, toAccountId: ta.id, note: x.note, source: 'claude', batch };
+      if ((fa.currency || 'PEN') !== (ta.currency || 'PEN')) {
+        const r = st.settings.usdRate || 0;
+        t.toAmount = x.toAmount ?? (fa.currency === 'USD' ? Math.round(x.amount * r) : (r ? Math.round(x.amount / r) : 0));
+        t.rate = fa.currency === 'USD' ? t.toAmount / x.amount : x.amount / t.toAmount;
+      }
+      addTxn(st, t);
       continue;
     }
-    const t = addTxn(st, { type: x.type, amount: x.amount, date: x.date, accountId: ensureAccount(st, x.acc).id, categoryId: ensureCategory(st, x.cat, x.type).id,
+    const acc = ensureAccount(st, x.acc);
+    if (x.split && acc.currency === 'USD') x.split = null; // las divisiones van en soles
+    const t = addTxn(st, { type: x.type, amount: x.amount, date: x.date, accountId: acc.id, categoryId: ensureCategory(st, x.cat, x.type).id, ...(acc.currency === 'USD' ? { rate: st.settings.usdRate || 0 } : {}),
       note: x.note, source: 'claude', batch, ...(x.split ? { split: { mine: x.split.mine } } : {}) });
     if (x.split) for (const p of x.split.people) st.debts.push({ id: uid(), person: p.person, direction: 'owed_to_me', amount: p.amount, date: x.date, note: x.note, txnId: t.id, payments: [] });
   }
@@ -187,12 +198,13 @@ function cell(v) {
   return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
 export function exportCsv(st) {
-  const L = [['fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'mi_parte', 'nota'].join(',')];
+  const L = [['fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'moneda', 'mi_parte', 'monto_recibido', 'nota'].join(',')];
   const TL = { expense: 'gasto', income: 'ingreso', transfer: 'transferencia', lend: 'prestamo_dado', reimburse: 'te_devolvieron', repay: 'pago_de_deuda' };
   const rows = [...st.txns].sort((a, b) => a.date.localeCompare(b.date));
   for (const t of rows) {
     L.push([t.date, TL[t.type], byId(st.accounts, t.accountId)?.name, t.toAccountId ? byId(st.accounts, t.toAccountId)?.name : '',
-      t.categoryId ? byId(st.categories, t.categoryId)?.name : '', (t.amount / 100).toFixed(2), t.split ? (t.split.mine / 100).toFixed(2) : '', t.note].map(cell).join(','));
+      t.categoryId ? byId(st.categories, t.categoryId)?.name : '', (t.amount / 100).toFixed(2), byId(st.accounts, t.accountId)?.currency || 'PEN',
+      t.split ? (t.split.mine / 100).toFixed(2) : '', t.toAmount != null ? (t.toAmount / 100).toFixed(2) : '', t.note].map(cell).join(','));
   }
   return '\uFEFF' + L.join('\r\n') + '\r\n';
 }

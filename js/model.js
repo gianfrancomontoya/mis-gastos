@@ -21,7 +21,7 @@ export function guessIcon(name, type) { return ICONS[norm(name)] || (type === 'i
 
 export function newState() {
   const st = { v: 1, accounts: [], categories: [], txns: [], debts: [], budgets: {}, recurring: [], dismissedRecurring: [],
-    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, createdAt: new Date().toISOString() }, plans: [], goals: [] };
+    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, usdRate: null, createdAt: new Date().toISOString() }, plans: [], goals: [] };
   const exp = ['Comida', 'Restaurante', 'Transporte', 'Taxi', 'Casa', 'Servicios', 'Salud', 'Higiene', 'Ropa', 'Entretenimiento',
     'Comunicaciones', 'Regalos', 'Deportes', 'Mascotas', 'Viajes', 'Educación', 'Otros'];
   const inc = ['Sueldo', 'Trabajos extra', 'Regalos recibidos', 'Otros ingresos'];
@@ -58,10 +58,18 @@ export function ensureAccount(st, name) {
 // Lo que cuenta como gasto tuyo: si dividiste, solo tu parte.
 export function countedAmount(t) { return t.split ? t.split.mine : t.amount; }
 
+// ---------- Monedas: cuentas en soles (PEN) o dólares (USD) ----------
+// Cada movimiento está en la moneda de su cuenta. Los totales y reportes se muestran en soles
+// usando el tipo de cambio guardado en el movimiento (t.rate) o el que pusiste en la app.
+export const accCur = (st, id) => byId(st.accounts, id)?.currency || 'PEN';
+export function usdRate(st) { return st.settings.usdRate || 0; }
+export function toPEN(st, t, amount) { return accCur(st, t.accountId) === 'USD' ? Math.round(amount * (t.rate || usdRate(st))) : amount; }
+export function balToPEN(st, acc, cents) { return acc.currency === 'USD' ? Math.round(cents * usdRate(st)) : cents; }
+
 export function accountBalances(st) {
   const bal = Object.fromEntries(st.accounts.map(a => [a.id, a.initial || 0]));
   for (const t of st.txns) {
-    if (t.type === 'transfer') { if (t.accountId in bal) bal[t.accountId] -= t.amount; if (t.toAccountId in bal) bal[t.toAccountId] += t.amount; }
+    if (t.type === 'transfer') { if (t.accountId in bal) bal[t.accountId] -= t.amount; if (t.toAccountId in bal) bal[t.toAccountId] += (t.toAmount ?? t.amount); }
     else if (t.accountId in bal) bal[t.accountId] += TYPES[t.type].sign * t.amount;
   }
   return bal;
@@ -71,15 +79,15 @@ export function monthTotals(st, mk) {
   let exp = 0, inc = 0; const byCat = {};
   for (const t of st.txns) {
     if (monthKey(t.date) !== mk) continue;
-    if (t.type === 'expense') { const a = countedAmount(t); exp += a; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + a; }
-    else if (t.type === 'income') { inc += t.amount; }
+    if (t.type === 'expense') { const a = toPEN(st, t, countedAmount(t)); exp += a; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + a; }
+    else if (t.type === 'income') { inc += toPEN(st, t, t.amount); }
   }
   return { exp, inc, byCat };
 }
 
 export function incomeByCat(st, mk) {
   const byCat = {};
-  for (const t of st.txns) if (t.type === 'income' && monthKey(t.date) === mk) byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
+  for (const t of st.txns) if (t.type === 'income' && monthKey(t.date) === mk) byCat[t.categoryId] = (byCat[t.categoryId] || 0) + toPEN(st, t, t.amount);
   return byCat;
 }
 
@@ -248,8 +256,9 @@ export function creditInfo(st, acc, ref = today()) {
   for (const t of st.txns) {
     const into = t.type === 'transfer' ? (t.toAccountId === acc.id ? 1 : t.accountId === acc.id ? -1 : 0) : (t.accountId === acc.id ? TYPES[t.type].sign : 0);
     if (!into) continue;
-    if (t.date <= close) balAtClose += into * t.amount;
-    else if (into > 0) paidAfter += t.amount;
+    const amt = t.type === 'transfer' && into > 0 ? (t.toAmount ?? t.amount) : t.amount;
+    if (t.date <= close) balAtClose += into * amt;
+    else if (into > 0) paidAfter += amt;
   }
   const statement = Math.max(0, -balAtClose - paidAfter);
   const daysLeft = Math.round((new Date(due + 'T12:00') - new Date(ref + 'T12:00')) / 864e5);
@@ -287,7 +296,7 @@ export function commitments(st, months = 6, ref = today()) {
   const start = monthKey(ref); const rows = Array.from({ length: months }, (_, k) => ({ mk: shiftMonth(start, k), pay: 0, receive: 0 }));
   for (const pl of st.plans || []) for (const c of planCuotas(pl)) {
     if (c.paid) continue; let mk = monthKey(c.date); if (mk < start) mk = start;
-    const r = rows.find(x => x.mk === mk); if (r) r[pl.dir === 'receive' ? 'receive' : 'pay'] += c.amount;
+    const r = rows.find(x => x.mk === mk); if (r) r[pl.dir === 'receive' ? 'receive' : 'pay'] += (pl.withKind === 'card' && accCur(st, pl.accountId) === 'USD') ? Math.round(c.amount * usdRate(st)) : c.amount;
   }
   return rows;
 }
@@ -296,14 +305,14 @@ export function payCuota(st, pl, i, { amount, accountId, date }) {
   const note = `Cuota ${i + 1}/${pl.n} · ${pl.name}${pl.withKind === 'person' ? ' (' + pl.person + ')' : ''}`;
   let t;
   if (pl.dir === 'receive') t = addTxn(st, { type: 'reimburse', amount, date, accountId: acc, note, source: 'cuotas' });
-  else t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, note, source: 'cuotas' });
+  else t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, note, source: 'cuotas', ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) });
   (pl.paid ||= {})[i] = { date, txnId: t.id }; return t;
 }
 
 // ---------- Metas de ahorro ----------
 // goal: { id, name, target, deadline?, accountId? (si el ahorro está en una cuenta), entries: [{date, amount}] }
 export function goalSaved(st, g) {
-  if (g.accountId) return Math.max(0, accountBalances(st)[g.accountId] || 0);
+  if (g.accountId) { const a = byId(st.accounts, g.accountId); return a ? Math.max(0, balToPEN(st, a, accountBalances(st)[g.accountId] || 0)) : 0; }
   return (g.entries || []).reduce((s, e) => s + e.amount, 0);
 }
 export function goalInfo(st, g, ref = today()) {

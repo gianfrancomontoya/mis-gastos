@@ -3,7 +3,7 @@ export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   if (attrs) {
     for (const [k, v] of Object.entries(attrs)) {
-      if (v === undefined || v === null || v === false) continue;
+      if (v === undefined || v === null || v === false || ((k === 'disabled' || k === 'required' || k === 'readonly') && !v)) continue;
       if (k === 'class') el.className = v;
       else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
       else if (k === 'value') el.value = v;
@@ -42,13 +42,15 @@ export function uid() {
 // ---------- Dinero (siempre en céntimos enteros) ----------
 const fmt = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', minimumFractionDigits: 2 });
 const fmt0 = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 0 });
+const num = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export function money(cents, opts = {}) {
   const v = (cents || 0) / 100;
+  if (opts.cur === 'USD') return (v < 0 ? '-' : '') + 'US$ ' + num.format(Math.abs(v)).replace(/\u00a0/g, ' ');
   const out = (opts.short && Math.abs(v) >= 1000 ? fmt0 : fmt).format(v);
   return out.replace(/\u00a0/g, ' ');
 }
-export function signedMoney(cents) {
-  return (cents > 0 ? '+' : cents < 0 ? '−' : '') + money(Math.abs(cents));
+export function signedMoney(cents, cur) {
+  return (cents > 0 ? '+' : cents < 0 ? '−' : '') + money(Math.abs(cents), { cur });
 }
 // Acepta "15", "15.5", "15,50", "1,234.50", "1.234,50", "S/ 20". Devuelve céntimos o null.
 export function parseAmount(raw) {

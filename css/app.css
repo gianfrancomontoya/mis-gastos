@@ -193,3 +193,4 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; font-varian
 .tbl th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 4px 0; }
 .tbl td { padding: 6px 0; border-top: 1px solid var(--line); text-transform: none; }
 .tbl td:first-child { text-transform: capitalize; } .tbl td:not(:first-child), .tbl th:not(:first-child) { text-align: right; }
+.curlbl { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; }
