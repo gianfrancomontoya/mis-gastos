@@ -114,7 +114,7 @@ export function dayLabel(iso) {
   const base = `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
   return (d.getFullYear() !== new Date().getFullYear() ? `${base} de ${d.getFullYear()}` : base).replace(/^./, c => c.toUpperCase());
 }
-export function shortDate(iso) { const d = parseIso(iso); return `${d.getDate()} ${MES_C[d.getMonth()]} ${d.getFullYear()}`; }
+export function shortDate(iso) { const d = parseIso(iso); return d.getFullYear() === new Date().getFullYear() ? `${d.getDate()} ${MES_C[d.getMonth()]}` : `${d.getDate()} ${MES_C[d.getMonth()]} ${d.getFullYear()}`; }
 export function daysInMonth(mk) { const [y, m] = mk.split('-').map(Number); return new Date(y, m, 0).getDate(); }
 
 // Normaliza texto para comparar (sin tildes, minúsculas, espacios simples)
