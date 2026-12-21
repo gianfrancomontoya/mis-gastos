@@ -1,5 +1,5 @@
 // Modelo de datos y cálculos. Montos en céntimos (enteros positivos); el tipo define el signo.
-import { uid, monthKey, norm, today, shiftMonth, daysInMonth } from './util.js';
+import { uid, monthKey, norm, today, shiftMonth, daysInMonth, addDays } from './util.js';
 
 export const TYPES = {
   expense: { label: 'Gasto', sign: -1, counted: true },
@@ -21,7 +21,7 @@ export function guessIcon(name, type) { return ICONS[norm(name)] || (type === 'i
 
 export function newState() {
   const st = { v: 1, accounts: [], categories: [], txns: [], debts: [], budgets: {}, recurring: [], dismissedRecurring: [],
-    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, createdAt: new Date().toISOString() } };
+    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, createdAt: new Date().toISOString() }, plans: [], goals: [] };
   const exp = ['Comida', 'Restaurante', 'Transporte', 'Taxi', 'Casa', 'Servicios', 'Salud', 'Higiene', 'Ropa', 'Entretenimiento',
     'Comunicaciones', 'Regalos', 'Deportes', 'Mascotas', 'Viajes', 'Educación', 'Otros'];
   const inc = ['Sueldo', 'Trabajos extra', 'Regalos recibidos', 'Otros ingresos'];
@@ -33,8 +33,8 @@ export function newState() {
 
 // Migraciones futuras van aquí
 export function upgrade(st) {
-  st.dismissedRecurring ||= []; st.debts ||= []; st.recurring ||= []; st.budgets ||= {};
-  st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, ...(st.settings || {}) };
+  st.dismissedRecurring ||= []; st.debts ||= []; st.recurring ||= []; st.budgets ||= {}; st.plans ||= []; st.goals ||= [];
+  st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, ...(st.settings || {}) };
   return st;
 }
 
@@ -237,7 +237,8 @@ export function creditInfo(st, acc, ref = today()) {
   if (acc.kind !== 'credit') return null;
   const bal = (accountBalances(st)[acc.id]) || 0;
   const owed = Math.max(0, -bal);
-  const info = { owed, limit: acc.limit || 0, available: acc.limit ? acc.limit - owed : null };
+  const inCuotas = (st.plans || []).filter(pl => pl.withKind === 'card' && pl.accountId === acc.id).reduce((s, pl) => s + planRemaining(pl), 0);
+  const info = { owed, inCuotas, limit: acc.limit || 0, available: acc.limit ? acc.limit - owed - inCuotas : null };
   if (!acc.closeDay || !acc.dueDay) return info;
   const mk = monthKey(ref);
   let close = clampDay(mk, acc.closeDay); if (close > ref) close = clampDay(shiftMonth(mk, -1), acc.closeDay);
@@ -257,4 +258,60 @@ export function creditInfo(st, acc, ref = today()) {
 export function creditAlerts(st, ref = today()) {
   return st.accounts.filter(a => a.kind === 'credit' && !a.archived).map(a => ({ acc: a, ...creditInfo(st, a, ref) }))
     .filter(c => c.statement > 0 && c.daysLeft !== undefined && c.daysLeft <= 7);
+}
+
+// ---------- Compras en cuotas (con banco/tarjeta o con personas) ----------
+// plan: { id, name, dir: 'pay' (tú pagas) | 'receive' (te pagan), withKind: 'card' | 'person', accountId (tarjeta), person,
+//         n, per (cuota en céntimos), firstDate, categoryId, paid: { [i]: { date, txnId?, before? } } }
+export function cuotaDate(pl, i) { // i desde 0
+  const mk = shiftMonth(monthKey(pl.firstDate), i); const day = Number(pl.firstDate.slice(8, 10));
+  return clampDay(mk, day);
+}
+export function planCuotas(pl) {
+  return Array.from({ length: pl.n }, (_, i) => ({ i, date: cuotaDate(pl, i), amount: i === pl.n - 1 && pl.lastPer ? pl.lastPer : pl.per, paid: !!(pl.paid || {})[i] }));
+}
+export function planRemaining(pl) { return planCuotas(pl).filter(c => !c.paid).reduce((s, c) => s + c.amount, 0); }
+export function planPaidCount(pl) { return planCuotas(pl).filter(c => c.paid).length; }
+export function planLabel(pl) { return pl.withKind === 'card' ? pl.name : `${pl.name} · ${pl.person}`; }
+// Cuotas pendientes que ya tocan (o tocan en 3 días): la más antigua sin pagar de cada plan
+export function cuotasDue(st, ref = today()) {
+  const lim = addDays(ref, 3); const out = [];
+  for (const pl of st.plans || []) {
+    const c = planCuotas(pl).find(x => !x.paid);
+    if (c && c.date <= lim) out.push({ pl, ...c });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+// Compromisos por mes (próximos meses): lo que pagarás y lo que te pagarán en cuotas
+export function commitments(st, months = 6, ref = today()) {
+  const start = monthKey(ref); const rows = Array.from({ length: months }, (_, k) => ({ mk: shiftMonth(start, k), pay: 0, receive: 0 }));
+  for (const pl of st.plans || []) for (const c of planCuotas(pl)) {
+    if (c.paid) continue; let mk = monthKey(c.date); if (mk < start) mk = start;
+    const r = rows.find(x => x.mk === mk); if (r) r[pl.dir === 'receive' ? 'receive' : 'pay'] += c.amount;
+  }
+  return rows;
+}
+export function payCuota(st, pl, i, { amount, accountId, date }) {
+  const acc = pl.withKind === 'card' ? pl.accountId : accountId;
+  const note = `Cuota ${i + 1}/${pl.n} · ${pl.name}${pl.withKind === 'person' ? ' (' + pl.person + ')' : ''}`;
+  let t;
+  if (pl.dir === 'receive') t = addTxn(st, { type: 'reimburse', amount, date, accountId: acc, note, source: 'cuotas' });
+  else t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, note, source: 'cuotas' });
+  (pl.paid ||= {})[i] = { date, txnId: t.id }; return t;
+}
+
+// ---------- Metas de ahorro ----------
+// goal: { id, name, target, deadline?, accountId? (si el ahorro está en una cuenta), entries: [{date, amount}] }
+export function goalSaved(st, g) {
+  if (g.accountId) return Math.max(0, accountBalances(st)[g.accountId] || 0);
+  return (g.entries || []).reduce((s, e) => s + e.amount, 0);
+}
+export function goalInfo(st, g, ref = today()) {
+  const saved = goalSaved(st, g); const left = Math.max(0, g.target - saved);
+  let perMonth = null, monthsLeft = null;
+  if (g.deadline && left > 0) {
+    const [y1, m1] = ref.split('-').map(Number), [y2, m2] = g.deadline.split('-').map(Number);
+    monthsLeft = Math.max(1, (y2 - y1) * 12 + (m2 - m1)); perMonth = Math.ceil(left / monthsLeft);
+  }
+  return { saved, left, pct: g.target ? Math.min(1, saved / g.target) : 0, perMonth, monthsLeft, done: saved >= g.target };
 }
