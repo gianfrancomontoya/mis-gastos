@@ -8,7 +8,7 @@ import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv
 import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.0.2';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: monthKey(today()), cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };

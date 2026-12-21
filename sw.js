@@ -1,6 +1,6 @@
 // Service worker: guarda los archivos de la app para que funcione sin internet.
 // No toca tus datos (esos están en IndexedDB, cifrados) y no se conecta a ningún otro sitio.
-const VERSION = 'mis-gastos-v2.0.1';
+const VERSION = 'mis-gastos-v2.0.2';
 const FILES = ['./', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/util.js', './js/db.js', './js/crypto.js', './js/model.js', './js/io.js', './js/charts.js', './js/demo.js', './js/glyphs.js', './fonts/plus-jakarta-sans.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
