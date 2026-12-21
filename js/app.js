@@ -205,7 +205,9 @@ function render() {
     [['home', 'home', 'Inicio'], ['txns', 'list', 'Movimientos'], ['add', 'plus', ''], ['reports', 'chart', 'Reportes'], ['more', 'more', 'Más']].map(([k, ic, l]) =>
       k === 'add' ? h('button', { type: 'button', class: 'tab add', 'aria-label': 'Registrar', onclick: () => go('edit', {}) }, icon('plus', 2.6))
         : h('button', { type: 'button', class: 'tab' + (ui.tab === k && !top ? ' on' : ''), onclick: () => tab(k) }, icon(ic, 1.9), h('span', null, l))));
-  root.replaceChildren(...[header, ui.demo ? h('div', { class: 'demo-bar' }, 'Demostración con datos inventados: nada se guarda.') : null, h('main', { class: 'content' }, v.body), tabs, updateBar()].filter(Boolean));
+  root.replaceChildren(...[header, ui.demo ? h('div', { class: 'demo-bar' }, 'Demostración con datos inventados: nada se guarda.') : null, h('main', { class: 'content' }, v.body),
+    v.bottom ? h('div', { class: 'savebar' }, v.bottom) : tabs, updateBar()].filter(Boolean));
+  if (v.focus) try { v.focus.focus({ preventScroll: true }); } catch {}
 }
 
 // ================= Inicio =================
@@ -374,7 +376,10 @@ VIEWS.edit = (p) => {
   const amt = h('input', { class: 'amount', inputmode: 'decimal', placeholder: '0.00', value: F.amount, 'aria-label': 'Monto', oninput: e => { F.amount = e.target.value; updMine(); fxInfo();
     if (fx && toAmt && !F._toTouched && usdRate(st)) { const a = parseAmount(F.amount); if (a) { toAmt.value = F.toAmount = centsToInput(fromCur === 'USD' ? Math.round(a * usdRate(st)) : Math.round(a / usdRate(st))); fxInfo(); } } } });
   if (toAmt) toAmt.addEventListener('input', () => { F._toTouched = true; });
-  const cats = F.type === 'transfer' || special ? null : h('div', { class: 'catgrid' }, activeCats(F.type).concat(F.categoryId && byId(st.categories, F.categoryId)?.archived ? [byId(st.categories, F.categoryId)] : []).map(c =>
+  const usage = {}; const since = monthKey(shiftMonth(monthKey(today()), -4)) + '-01';
+  for (const t of st.txns) if (t.date >= since && t.categoryId) usage[t.categoryId] = (usage[t.categoryId] || 0) + 1;
+  const byUse = list => list.slice().sort((a, b) => (usage[b.id] || 0) - (usage[a.id] || 0) || a.name.localeCompare(b.name, 'es'));
+  const cats = F.type === 'transfer' || special ? null : h('div', { class: 'catgrid' }, byUse(activeCats(F.type)).concat(F.categoryId && byId(st.categories, F.categoryId)?.archived ? [byId(st.categories, F.categoryId)] : []).map(c =>
     colorize(h('button', { type: 'button', class: 'cat' + (F.categoryId === c.id ? ' on' : ''), onclick: () => { F.categoryId = c.id; rerender(); } }, h('span', { class: 'ci' }, c.icon), h('span', { class: 'cn' }, c.name)), c.color)));
   const accSel = select(moneyAccs().map(a => [a.id, a.kind === 'credit' ? `💳 ${a.name}` : a.name]).concat(F.accountId && byId(st.accounts, F.accountId)?.archived ? [[F.accountId, accName(F.accountId)]] : []), F.accountId, v => { F.accountId = v; rerender(); }, {});
   const toSel = F.type === 'transfer' ? select([['', 'Elige destino'], ...moneyAccs().map(a => [a.id, a.kind === 'credit' ? `💳 ${a.name}` : a.name])], F.toAccountId, v => { F.toAccountId = v; rerender(); }) : null;
@@ -470,9 +475,9 @@ VIEWS.edit = (p) => {
     F.type === 'expense' && byId(st.accounts, F.accountId)?.kind === 'credit' ? h('p', { class: 'muted small' }, 'Compra con tarjeta: cuenta como gasto hoy y suma a lo que debes en la tarjeta.') : null,
     h('div', { class: 'row gap' }, field('Fecha', date), field('Nota', note)),
     splitBox, err,
-    btn(editing ? 'Guardar cambios' : 'Guardar', submit, 'primary block big'),
     editing ? btn('Borrar movimiento', del, 'danger block') : null,
-    editing?.source ? h('p', { class: 'muted small center' }, `Origen: ${editing.source === 'monefy' ? 'importado de Monefy' : editing.source === 'claude' ? 'pegado desde Claude' : editing.source === 'fijo' ? 'gasto fijo confirmado' : 'registro manual'}`) : null] };
+    editing?.source ? h('p', { class: 'muted small center' }, `Origen: ${editing.source === 'monefy' ? 'importado de Monefy' : editing.source === 'claude' ? 'pegado desde Claude' : editing.source === 'fijo' ? 'gasto fijo confirmado' : 'registro manual'}`) : null],
+    bottom: btn(editing ? 'Guardar cambios' : 'Guardar', submit, 'primary big'), focus: !editing && !p._focused && !F.amount ? (p._focused = true, amt) : null };
 };
 function lastAccount() { const id = st.settings.lastAccountId; const a = id && byId(st.accounts, id); return (a && !a.archived && a.kind !== 'invest') ? id : moneyAccs()[0]?.id || ''; }
 
@@ -538,7 +543,8 @@ VIEWS.accounts = () => {
     const ci = creditInfo(st, a); const ii = a.kind === 'invest' ? investInfo(a) : null;
     let sub = null, right;
     if (ci) {
-      sub = [ci.due ? `Facturado ${m$(ci.statement, a.id)} · paga el ${shortDate(ci.due)}` : '', ci.due ? `ciclo actual ${m$(ci.cycle, a.id)}` : '', ci.limit ? `disponible ${m$(ci.available, a.id)}` : ''].filter(Boolean).join(' · ');
+      sub = [ci.due ? h('small', { class: 'l2' }, `Facturado ${m$(ci.statement, a.id)} · paga el ${shortDate(ci.due)}`) : null,
+        h('small', { class: 'l2' }, [ci.due ? `Ciclo actual ${m$(ci.cycle, a.id)}` : '', ci.limit ? `disponible ${m$(ci.available, a.id)}` : ''].filter(Boolean).join(' · ') || null)];
       right = h('span', { class: ci.owed ? 'neg num' : 'num' }, ci.owed ? `debes ${m$(ci.owed, a.id)}` : 'sin deuda');
     } else if (ii) {
       sub = `Invertido ${m$(ii.invested, a.id)} · ${ii.gain >= 0 ? 'ganas' : 'pierdes'} ${m$(Math.abs(ii.gain), a.id)} (${(ii.pct * 100).toFixed(1)}%)`;
@@ -548,7 +554,7 @@ VIEWS.accounts = () => {
       right = h('span', { class: bal[a.id] < 0 ? 'neg num' : 'num' }, m$(bal[a.id], a.id));
     }
     return colorize(h('button', { type: 'button', class: 'menu-i', onclick: () => go(a.kind === 'invest' ? 'invest' : 'accountEdit', { id: a.id }) },
-      h('span', { class: 'dot big' }), h('span', { class: 'mt' }, a.name, sub ? h('small', null, sub) : null), right, chev()), a.color);
+      h('span', { class: 'dot big' }), h('span', { class: 'mt' }, a.name, Array.isArray(sub) ? sub : sub ? h('small', null, sub) : null), right, chev()), a.color);
   };
   const by = k => st.accounts.filter(a => !a.archived && (a.kind || 'normal') === k);
   return { title: 'Cuentas', action: btn(icon('plus', 2.4), () => go('accountEdit', {}), 'icon-btn'), body: [
