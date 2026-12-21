@@ -11,12 +11,16 @@ con `#` se ignoran. Moneda: soles (PEN) siempre.
 fecha | gasto | monto | categoría | cuenta | nota
 fecha | ingreso | monto | categoría | cuenta | nota
 fecha | transferencia | monto | Origen > Destino | nota
+fecha | me debe | monto | Persona | nota
+fecha | le debo | monto | Persona | nota
 fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana 30, Luis 30
 fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana, Luis
 ```
 
 - **fecha**: `AAAA-MM-DD`, `hoy` o `ayer` (también acepta `d/m/aaaa`).
-- **tipo**: `gasto`, `ingreso` o `transferencia`.
+- **tipo**: `gasto`, `ingreso`, `transferencia`, `me debe` o `le debo`.
+- **me debe / le debo**: deudas que ya existían; van a Divisiones y no tocan sus cuentas.
+  `le debo` es algo que otra persona pagó por él (en su mensaje de WhatsApp aparece restando).
 - **monto**: positivo, con punto decimal (`15.50`); acepta coma (`15,50`) y `S/`.
 - **categoría / cuenta**: se comparan sin importar mayúsculas ni tildes. Si no
   existen, la vista previa avisa que se crearán (útil para detectar errores de
@@ -42,6 +46,8 @@ hoy | gasto | 2.50 | Transporte | Efectivo | Pasaje
 ayer | ingreso | 2500 | Sueldo | Tarjeta de débito | Sueldo diciembre
 2026-12-18 | gasto | 90 | Restaurante | Yape | Cena cumple | dividir: Ana 30, Luis 30
 2026-12-18 | transferencia | 100 | Efectivo > Yape | Recarga
+2026-12-01 | me debe | 884.85 | Ana | Deuda anterior
+2026-12-15 | le debo | 13.90 | Ana | taxi regreso casino
 ```
 
 Entrega las líneas en un solo bloque de código para que pueda copiarlas de una vez.

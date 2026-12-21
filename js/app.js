@@ -2,11 +2,11 @@ import { h, money, signedMoney, parseAmount, centsToInput, today, monthKey, shif
 import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, incomeByCat, budgetStatus, debtOpen, peopleBalances, knownPeople,
-  recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon } from './model.js';
-import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv } from './io.js';
+  recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf } from './model.js';
+import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.1.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: '', cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };
@@ -392,6 +392,7 @@ VIEWS.edit = (p) => {
     special ? h('div', { class: 'note' }, `${TYPES[editing.type].label}. Se creó desde Divisiones; aquí puedes cambiar fecha, cuenta o nota.`) : typeSeg,
     amt, cats, freq,
     field(F.type === 'transfer' ? 'Desde' : 'Cuenta', accSel), toSel ? field('Hacia', toSel) : null,
+    btn('+ Nueva cuenta', () => go('accountEdit', {}), 'link small'),
     h('div', { class: 'row gap' }, field('Fecha', date), field('Nota', note)),
     splitBox, err,
     btn(editing ? 'Guardar cambios' : 'Guardar', submit, 'primary block big'),
@@ -455,7 +456,8 @@ VIEWS.more = () => {
 VIEWS.accounts = () => {
   const bal = accountBalances(st);
   return { title: 'Cuentas', action: btn('+', () => go('accountEdit', {}), 'icon-btn'), body: [
-    h('p', { class: 'muted small' }, 'Solo guarda nombre y saldo. Nunca pongas números de tarjeta o de cuenta.'),
+    h('p', { class: 'muted small' }, 'Agrega todas las que uses (BCP, Interbank, Yape, efectivo…). Solo guarda nombre y saldo: nunca pongas números de tarjeta o de cuenta.'),
+    btn('+ Agregar cuenta', () => go('accountEdit', {}), 'primary block'),
     h('div', { class: 'menu' }, st.accounts.filter(a => !a.archived).map(a => colorize(h('button', { type: 'button', class: 'menu-i', onclick: () => go('accountEdit', { id: a.id }) },
       h('span', { class: 'dot big' }), h('span', { class: 'mt' }, a.name), h('span', { class: bal[a.id] < 0 ? 'neg' : '' }, money(bal[a.id])), h('span', { class: 'chev' }, '›')), a.color))),
     st.accounts.some(a => a.archived) ? h('p', { class: 'muted small' }, 'Archivadas: ' + st.accounts.filter(a => a.archived).map(a => a.name).join(', ')) : null,
@@ -499,82 +501,155 @@ function swatches(get, set) {
 VIEWS.debts = () => {
   const people = peopleBalances(st);
   const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
-  const closed = st.debts.filter(d => debtOpen(d) <= 0).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
+  const closed = st.debts.filter(d => debtOpen(d) <= 0 && !(d.payments || []).some(x => x.consolidated)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
   return { title: 'Divisiones', action: btn('+', () => go('debtNew'), 'icon-btn'), body: [
     card(h('div', { class: 'kpi-row' }, h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Te deben'), h('strong', { class: 'pos' }, money(owed))),
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes'), h('strong', { class: 'neg' }, money(iOwe))))),
-    people.length ? h('div', { class: 'menu' }, people.map(pp => h('button', { type: 'button', class: 'menu-i', onclick: () => go('person', { name: pp.person }) },
+    h('div', { class: 'row gap' }, btn('+ Registrar deuda', () => go('debtNew'), 'primary'), btn('Importar de Splitwise', () => go('splitwise'), '')),
+    people.length ? h('div', { class: 'menu mtop' }, people.map(pp => { const net = pp.owedToMe - pp.iOwe; return h('button', { type: 'button', class: 'menu-i', onclick: () => go('person', { name: pp.person }) },
       h('span', { class: 'mi' }, pp.person.slice(0, 1).toUpperCase()), h('span', { class: 'mt' }, pp.person, h('small', null, `${pp.debts.length} pendiente${pp.debts.length === 1 ? '' : 's'}`)),
-      h('span', { class: 'right' }, pp.owedToMe ? h('div', { class: 'pos' }, `te debe ${money(pp.owedToMe)}`) : null, pp.iOwe ? h('div', { class: 'neg' }, `le debes ${money(pp.iOwe)}`) : null), h('span', { class: 'chev' }, '›'))))
-      : h('p', { class: 'muted center' }, 'Nadie te debe nada. Para dividir un gasto, usa "Dividir" al registrarlo; para un préstamo, toca +.'),
+      h('span', { class: 'right' }, net > 0 ? h('div', { class: 'pos' }, `te debe ${money(net)}`) : net < 0 ? h('div', { class: 'neg' }, `le debes ${money(-net)}`) : h('div', { class: 'muted' }, 'a mano')), h('span', { class: 'chev' }, '›')); }))
+      : h('p', { class: 'muted center' }, 'Nadie te debe nada. Registra aquí lo que ya te deben, o usa "Dividir" al registrar un gasto.'),
     closed.length ? card(h('h2', null, 'Saldadas recientemente'), closed.map(d => h('div', { class: 'mini' }, h('span', null, `${d.person} · ${d.note || (d.direction === 'owed_to_me' ? 'te debía' : 'le debías')}`), h('span', { class: 'muted' }, money(d.amount))))) : null] };
 };
 VIEWS.person = (p) => {
   const list = st.debts.filter(d => norm(d.person) === norm(p.name)).sort((a, b) => b.date.localeCompare(a.date));
-  const open = list.filter(d => debtOpen(d) > 0), done = list.filter(d => debtOpen(d) <= 0);
+  const open = openDebtsOf(st, p.name), done = list.filter(d => debtOpen(d) <= 0 && !(d.payments || []).some(x => x.consolidated));
+  const msg = debtMessage(st, p.name);
+  const net = msg ? msg.total : 0;
   const row = d => {
     const o = debtOpen(d); const txn = d.txnId ? byId(st.txns, d.txnId) : null;
     return h('div', { class: 'debt' },
-      h('div', null, h('strong', { class: o <= 0 ? '' : d.direction === 'owed_to_me' ? 'pos' : 'neg' }, o > 0 ? `${d.direction === 'owed_to_me' ? 'Te debe' : 'Le debes'} ${money(o)}` : `${d.direction === 'owed_to_me' ? 'Te debía' : 'Le debías'} ${money(d.amount)}`),
-        h('div', { class: 'muted small' }, [shortDate(d.date), d.note || (txn ? catOf(txn)?.name : ''), o > 0 && o !== d.amount ? `de ${money(d.amount)}` : ''].filter(Boolean).join(' · '))),
-      o > 0 ? h('div', { class: 'sug-b' }, btn(d.direction === 'owed_to_me' ? 'Me pagó' : 'Le pagué', () => go('debtPay', { id: d.id }), 'small primary')) :
-        h('span', { class: 'muted small' }, 'Saldada'));
+      h('div', null, h('strong', { class: o <= 0 ? '' : d.direction === 'owed_to_me' ? 'pos' : 'neg' }, o > 0 ? `${d.direction === 'owed_to_me' ? '+' : '−'} ${money(o)}` : `${d.direction === 'owed_to_me' ? 'Te debía' : 'Le debías'} ${money(d.amount)}`),
+        h('div', { class: 'muted small' }, [d.note || (txn ? catOf(txn)?.name : ''), shortDate(d.date), o > 0 && o !== d.amount ? `de ${money(d.amount)}` : ''].filter(Boolean).join(' · '))),
+      o > 0 ? h('div', { class: 'sug-b' }, btn('Editar', () => go('debtPay', { id: d.id }), 'small')) : h('span', { class: 'muted small' }, 'Saldada'));
   };
-  return { title: p.name, body: [open.length ? card(open.map(row)) : h('p', { class: 'muted center' }, 'Sin pendientes.'), done.length ? card(h('h2', null, 'Historial'), done.map(row)) : null,
-    btn('+ Nuevo con ' + p.name, () => go('debtNew', { person: p.name }), 'block')] };
+  const copyBtn = msg ? btn('Copiar', async () => { try { await navigator.clipboard.writeText(msg.text); toast('Mensaje copiado'); } catch { toast('No se pudo copiar', 'bad'); } }, '') : null;
+  return { title: p.name, body: [
+    msg ? card(h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, net > 0 ? `${p.name} te debe` : net < 0 ? `Le debes a ${p.name}` : 'Están a mano'), h('strong', { class: net > 0 ? 'pos' : net < 0 ? 'neg' : '' }, money(Math.abs(net)))),
+      h('h2', { class: 'mtop' }, 'Mensaje para enviarle'), h('pre', { class: 'msg' }, msg.text),
+      h('div', { class: 'row gap' },
+        h('a', { class: 'btn primary wa', href: `https://wa.me/?text=${encodeURIComponent(msg.text)}`, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir en WhatsApp'), copyBtn),
+      h('p', { class: 'muted small' }, 'Se abre WhatsApp con el mensaje escrito; tú eliges el chat y lo envías. La app no envía nada sola.'))
+      : h('p', { class: 'muted center' }, 'Sin pendientes.'),
+    msg ? h('div', { class: 'row gap' },
+      btn(net > 0 ? 'Me pagó' : net < 0 ? 'Le pagué' : 'Cerrar cuenta', () => go('personPay', { name: p.name }), 'primary'),
+      btn('+ Agregar', () => go('debtNew', { person: p.name }), '')) : btn('+ Nueva deuda con ' + p.name, () => go('debtNew', { person: p.name }), 'block'),
+    open.length ? card(h('h2', null, 'Pendiente'), open.slice().reverse().map(row),
+      open.length > 1 ? btn('Juntar todo en "Deuda anterior"', () => {
+        if (!confirm(`Todo lo pendiente con ${p.name} quedará en una sola línea "Deuda anterior" de ${money(Math.abs(net))}. No mueve dinero. ¿Continuar?`)) return;
+        consolidatePerson(st, p.name, today()); commit('Listo, quedó como Deuda anterior');
+      }, 'link block') : null) : null,
+    done.length ? card(h('h2', null, 'Historial'), done.map(row)) : null] };
+};
+VIEWS.personPay = (p) => {
+  const msg = debtMessage(st, p.name); if (!msg) { setTimeout(back); return { title: '', body: [] }; }
+  const net = msg.total;
+  const amt = h('input', { inputmode: 'decimal', value: centsToInput(Math.abs(net)) });
+  let acc = lastAccount(); const accSel = select(activeAccs().map(a => [a.id, a.name]), acc, v => { acc = v; });
+  const date = h('input', { type: 'date', value: today() });
+  const err = h('p', { class: 'err' });
+  return { title: net > 0 ? `${p.name} te pagó` : net < 0 ? `Le pagaste a ${p.name}` : 'Cerrar cuenta', body: [
+    h('p', { class: 'muted' }, net > 0 ? `Te debe ${money(net)} en total.` : net < 0 ? `Le debes ${money(-net)} en total.` : 'Lo que te debe y lo que le debes se cancelan.'),
+    net !== 0 ? field('Monto', amt, 'Si fue solo una parte, cambia el monto; lo demás queda pendiente.') : null,
+    field(net >= 0 ? 'Entró a' : 'Salió de', accSel), field('Fecha', date),
+    h('p', { class: 'muted small' }, 'Lo que te devuelven no cuenta como ingreso. Lo que le debías por algo tuyo (por ejemplo un taxi) se registra como tu gasto en su categoría.'), err,
+    btn('Registrar', () => {
+      const a = net === 0 ? 0 : parseAmount(amt.value);
+      if (net !== 0 && (!a || a <= 0)) return (err.textContent = 'Monto inválido.');
+      if (!validIso(date.value)) return (err.textContent = 'Fecha inválida.');
+      try { settlePerson(st, p.name, net >= 0 ? a : -a, acc, date.value); } catch (e) { return (err.textContent = e.message + '.'); }
+      ui.stack.pop(); commit(a === Math.abs(net) ? 'Cuenta saldada ✔' : 'Pago registrado');
+    }, 'primary block')] };
 };
 VIEWS.debtPay = (p) => {
   const d = byId(st.debts, p.id); if (!d) { setTimeout(back); return { title: '', body: [] }; }
   const o = debtOpen(d);
   const amt = h('input', { inputmode: 'decimal', value: centsToInput(o) });
+  const note = h('input', { type: 'text', value: d.note || '', maxlength: 140 });
   let acc = lastAccount(); const accSel = select(activeAccs().map(a => [a.id, a.name]), acc, v => { acc = v; });
   const date = h('input', { type: 'date', value: today() });
   const err = h('p', { class: 'err' });
   const cat = d.categoryId ? byId(st.categories, d.categoryId) : null;
-  return { title: d.direction === 'owed_to_me' ? `${d.person} te pagó` : `Le pagaste a ${d.person}`, body: [
-    h('p', { class: 'muted' }, `Pendiente: ${money(o)}${d.note ? ' · ' + d.note : ''}`),
-    field('Monto pagado', amt, 'Puedes registrar un pago parcial.'), field(d.direction === 'owed_to_me' ? 'Entró a' : 'Salió de', accSel), field('Fecha', date),
-    h('p', { class: 'muted small' }, d.direction === 'owed_to_me' ? 'Se suma a tu cuenta, pero no cuenta como ingreso (es dinero que ya era tuyo).'
-      : cat ? `Se registrará como gasto en ${cat.name}.` : 'Sale de tu cuenta, pero no cuenta como gasto nuevo.'), err,
-    btn('Registrar pago', () => {
-      const a = parseAmount(amt.value);
-      if (!a || a <= 0) return (err.textContent = 'Monto inválido.');
-      if (a > o) return (err.textContent = `El pendiente es ${money(o)}.`);
-      if (!validIso(date.value)) return (err.textContent = 'Fecha inválida.');
-      const type = d.direction === 'owed_to_me' ? 'reimburse' : cat ? 'expense' : 'repay';
-      const t = addTxn(st, { type, amount: a, date: date.value, accountId: acc, ...(type === 'expense' ? { categoryId: cat.id } : {}), note: `${d.direction === 'owed_to_me' ? 'Pago de' : 'Pago a'} ${d.person}${d.note ? ' · ' + d.note : ''}`, source: 'division' });
-      (d.payments ||= []).push({ date: date.value, amount: a, txnId: t.id });
-      ui.stack.pop(); commit(a === o ? 'Saldado ✔' : 'Pago parcial registrado');
-    }, 'primary block'),
+  return { title: `${d.direction === 'owed_to_me' ? 'Te debe' : 'Le debes'} ${money(o)}`, body: [
+    card(h('h2', null, 'Nota'), note, btn('Guardar nota', () => { d.note = note.value.trim(); commit('Nota guardada'); }, 'block')),
+    card(h('h2', null, d.direction === 'owed_to_me' ? `${d.person} te pagó esto` : `Le pagaste esto a ${d.person}`),
+      field('Monto pagado', amt, 'Puedes registrar un pago parcial.'), field(d.direction === 'owed_to_me' ? 'Entró a' : 'Salió de', accSel), field('Fecha', date),
+      h('p', { class: 'muted small' }, d.direction === 'owed_to_me' ? 'Se suma a tu cuenta, pero no cuenta como ingreso (es dinero que ya era tuyo).'
+        : cat ? `Se registrará como gasto en ${cat.name}.` : 'Sale de tu cuenta, pero no cuenta como gasto nuevo.'), err,
+      btn('Registrar pago', () => {
+        const a = parseAmount(amt.value);
+        if (!a || a <= 0) return (err.textContent = 'Monto inválido.');
+        if (a > o) return (err.textContent = `El pendiente es ${money(o)}.`);
+        if (!validIso(date.value)) return (err.textContent = 'Fecha inválida.');
+        const type = d.direction === 'owed_to_me' ? 'reimburse' : cat ? 'expense' : 'repay';
+        const t = addTxn(st, { type, amount: a, date: date.value, accountId: acc, ...(type === 'expense' ? { categoryId: cat.id } : {}), note: `${d.direction === 'owed_to_me' ? 'Pago de' : 'Pago a'} ${d.person}${d.note ? ' · ' + d.note : ''}`, source: 'division' });
+        (d.payments ||= []).push({ date: date.value, amount: a, txnId: t.id });
+        ui.stack.pop(); commit(a === o ? 'Saldado ✔' : 'Pago parcial registrado');
+      }, 'primary block')),
     btn('Perdonar lo pendiente', () => { if (!confirm(`¿Dar por saldado sin registrar dinero? (${money(o)})`)) return; (d.payments ||= []).push({ date: today(), amount: o, forgiven: true }); ui.stack.pop(); commit('Marcado como saldado'); }, 'link block'),
     btn('Borrar esta deuda', () => { if (!confirm('¿Borrar este registro? Los pagos ya registrados en tus cuentas se quedan.')) return; st.debts = st.debts.filter(x => x !== d); ui.stack.pop(); commit('Borrado'); }, 'danger block')] };
 };
 VIEWS.debtNew = (p) => {
-  let dir = 'owed_to_me', moved = true, catId = '';
+  const F = p._f ||= { dir: 'owed_to_me', moved: false, catId: '', acc: lastAccount() };
   const person = h('input', { type: 'text', list: 'people-dl2', value: p.person || '', placeholder: 'Nombre' });
   const amt = h('input', { inputmode: 'decimal', placeholder: '0.00' });
-  const note = h('input', { type: 'text', placeholder: 'Ej: le presté para el taxi', maxlength: 140 });
+  const note = h('input', { type: 'text', placeholder: F.dir === 'owed_to_me' ? 'Ej: Deuda anterior, taxi, entrada' : 'Ej: taxi regreso casino', maxlength: 140 });
   const date = h('input', { type: 'date', value: today() });
-  let acc = lastAccount(); const err = h('p', { class: 'err' });
+  const err = h('p', { class: 'err' });
   const opts = h('div');
+  const radio = (val, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'mv', checked: F.moved === val, onchange: () => { F.moved = val; drawOpts(); } }), ' ' + label);
   const drawOpts = () => opts.replaceChildren(
-    h('div', { class: 'seg' }, [['owed_to_me', 'Me debe'], ['i_owe', 'Le debo']].map(([k, l]) => h('button', { type: 'button', class: dir === k ? 'on' : '', onclick: () => { dir = k; drawOpts(); } }, l))),
-    dir === 'owed_to_me' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: moved, onchange: e => { moved = e.target.checked; drawOpts(); } }), ' Le presté dinero de una de mis cuentas')
-      : field('¿En qué fue? (opcional)', select([['', 'No es un gasto mío (solo devolveré)'], ...activeCats('expense').map(c => [c.id, `${c.icon} ${c.name}`])], catId, v => { catId = v; }), 'Si alguien pagó algo tuyo, elige la categoría: cuando le pagues se registrará como tu gasto.'),
-    dir === 'owed_to_me' && moved ? field('Salió de', select(activeAccs().map(a => [a.id, a.name]), acc, v => { acc = v; })) : null);
+    h('div', { class: 'seg' }, [['owed_to_me', 'Me debe'], ['i_owe', 'Le debo']].map(([k, l]) => h('button', { type: 'button', class: F.dir === k ? 'on' : '', onclick: () => { F.dir = k; drawOpts(); } }, l))),
+    F.dir === 'owed_to_me' ? [radio(false, 'Ya me debía (no toca mis cuentas)'), radio(true, 'Le presto ahora, sale de una de mis cuentas'),
+      F.moved ? field('Sale de', select(activeAccs().map(a => [a.id, a.name]), F.acc, v => { F.acc = v; })) : null]
+      : field('¿En qué fue? (opcional)', select([['', 'No es un gasto mío (solo le devolveré)'], ...activeCats('expense').map(c => [c.id, `${c.icon} ${c.name}`])], F.catId, v => { F.catId = v; }), 'Si alguien pagó algo tuyo (un taxi, una entrada), elige la categoría: cuando lo saldes se registra como tu gasto.'));
   drawOpts();
-  return { title: 'Nuevo préstamo o deuda', body: [opts, field('Persona', person), h('datalist', { id: 'people-dl2' }, knownPeople(st).map(n => h('option', { value: n }))),
-    field('Monto', amt), field('Fecha', date), field('Nota', note), err,
+  return { title: 'Registrar deuda', body: [opts, field('Persona', person), h('datalist', { id: 'people-dl2' }, knownPeople(st).map(n => h('option', { value: n }))),
+    field('Monto', amt), field('Nota', note), field('Fecha', date), err,
     btn('Guardar', () => {
       const a = parseAmount(amt.value); const n = person.value.trim();
       if (!n) return (err.textContent = 'Escribe el nombre.');
       if (!a || a <= 0) return (err.textContent = 'Monto inválido.');
       if (!validIso(date.value)) return (err.textContent = 'Fecha inválida.');
-      const d = { id: uid(), person: n, direction: dir, amount: a, date: date.value, note: note.value.trim(), payments: [] };
-      if (dir === 'owed_to_me' && moved) { const t = addTxn(st, { type: 'lend', amount: a, date: date.value, accountId: acc, note: `Préstamo a ${n}${d.note ? ' · ' + d.note : ''}`, source: 'division' }); d.txnId = t.id; }
-      if (dir === 'i_owe' && catId) d.categoryId = catId;
-      st.debts.push(d); ui.stack.pop(); commit('Guardado');
-    }, 'primary block')] };
+      const known = knownPeople(st).find(x => norm(x) === norm(n));
+      const d = { id: uid(), person: known || n, direction: F.dir, amount: a, date: date.value, note: note.value.trim(), payments: [], createdAt: new Date().toISOString() };
+      if (F.dir === 'owed_to_me' && F.moved) { const t = addTxn(st, { type: 'lend', amount: a, date: date.value, accountId: F.acc, note: `Préstamo a ${d.person}${d.note ? ' · ' + d.note : ''}`, source: 'division' }); d.txnId = t.id; }
+      if (F.dir === 'i_owe' && F.catId) d.categoryId = F.catId;
+      st.debts.push(d);
+      // seguir registrando para la misma persona sin salir
+      amt.value = ''; note.value = ''; toast(`Guardado. ${d.person}: ${money(Math.abs(debtMessage(st, d.person)?.total || 0))}`); save();
+      p.person = d.person;
+    }, 'primary block'),
+    btn('Listo', () => { ui.stack.pop(); render(); }, 'block')] };
+};
+VIEWS.splitwise = (p) => {
+  const r = p._r;
+  const body = [h('p', { class: 'muted' }, 'En splitwise.com abre el amigo o grupo, toca "Exportar como hoja de cálculo" y guarda el archivo en Archivos. Se importa solo el saldo final con cada persona, no cada gasto.'),
+    btn(r ? 'Elegir otro archivo' : 'Elegir archivo de Splitwise', async () => {
+      const f = await readFile('.csv,text/csv,text/plain'); if (!f) return;
+      try { const x = parseSplitwise(f.text); x.file = f.name.replace(/\.csv$/i, ''); x.me = x.people.find(n => norm(n).includes('gianfranco')) || x.people[0]; p._r = x; render(); }
+      catch (e) { toast(e.message, 'bad'); }
+    }, r ? 'block' : 'primary block')];
+  if (r) {
+    const others = r.people.filter(n => n !== r.me);
+    const myBal = r.bal[r.me] || 0;
+    const groupName = h('input', { type: 'text', value: r.file });
+    const foreign = r.currencies.filter(c => c !== 'PEN');
+    body.push(card(h('h2', null, `${r.count} movimientos en el archivo`),
+      field('¿Cuál eres tú?', select(r.people.map(n => [n, n]), r.me, v => { r.me = v; render(); })),
+      others.length === 1 ? h('p', null, myBal > 0 ? `${others[0]} te debe ${money(myBal)}.` : myBal < 0 ? `Le debes ${money(-myBal)} a ${others[0]}.` : `Están a mano con ${others[0]}.`)
+        : [h('p', null, `Es un grupo de ${r.people.length}. Tu saldo en el grupo: ${myBal >= 0 ? 'te deben' : 'debes'} ${money(Math.abs(myBal))}. Splitwise no dice exactamente quién, así que se guarda con el nombre del grupo.`), field('Nombre', groupName)],
+      foreign.length ? h('p', { class: 'warn-t small' }, `Ojo: hay montos en ${foreign.join(', ')}; se registrarán como soles.`) : null,
+      myBal !== 0 ? btn('Registrar este saldo', () => {
+        const person = others.length === 1 ? others[0] : groupName.value.trim(); if (!person) return toast('Ponle un nombre', 'bad');
+        if (openDebtsOf(st, person).some(d => d.note === 'Saldo de Splitwise') && !confirm(`Ya hay un "Saldo de Splitwise" con ${person}. ¿Agregar otro?`)) return;
+        const known = knownPeople(st).find(x => norm(x) === norm(person));
+        st.debts.push({ id: uid(), person: known || person, direction: myBal > 0 ? 'owed_to_me' : 'i_owe', amount: Math.abs(myBal), date: r.last || today(), note: 'Saldo de Splitwise', payments: [], createdAt: new Date().toISOString() });
+        delete p._r; ui.stack.pop(); commit('Saldo de Splitwise registrado');
+      }, 'primary block') : null));
+  }
+  return { title: 'Importar de Splitwise', body };
 };
 
 // ================= Presupuestos =================
@@ -732,6 +807,8 @@ const FORMAT_HELP = [
   'fecha | gasto | monto | categoría | cuenta | nota',
   'fecha | ingreso | monto | categoría | cuenta | nota',
   'fecha | transferencia | monto | Origen > Destino | nota',
+  'fecha | me debe | monto | Persona | nota   (deuda que ya existía)',
+  'fecha | le debo | monto | Persona | nota',
   'Para dividir un gasto, agrega al final: | dividir: Ana 30, Luis 30',
   'o en partes iguales contigo: | dividir: Ana, Luis',
   'La fecha puede ser 2026-12-20, hoy o ayer.'];

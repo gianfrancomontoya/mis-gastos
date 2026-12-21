@@ -162,3 +162,69 @@ export function addTxn(st, t) {
   st.txns.push(txn); return txn;
 }
 export function sortTxns(arr) { return arr.sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || '')); }
+
+// ---------- Mensaje de deuda por persona (formato de Gianfranco) ----------
+// 884.85 + 20.9 - 13.9 - 17.9 = 873.95
+// Deuda anterior + taxi error - taxi regreso casino - taxi regreso Doomo
+export function plainNum(cents) { return (Math.abs(cents) / 100).toFixed(2).replace(/\.?0+$/, ''); }
+export function openDebtsOf(st, person) {
+  const n = norm(person);
+  return st.debts.filter(d => norm(d.person) === n && debtOpen(d) > 0)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+}
+function debtLabel(st, d) {
+  let l = d.note;
+  if (!l && d.txnId) { const t = byId(st.txns, d.txnId); l = t && (t.note || byId(st.categories, t.categoryId)?.name); }
+  if (!l) l = d.direction === 'owed_to_me' ? 'préstamo' : 'lo que te debo';
+  if (debtOpen(d) !== d.amount) l += ' (resto)';
+  return l.replace(/\s+/g, ' ').trim();
+}
+export function debtMessage(st, person) {
+  const items = openDebtsOf(st, person);
+  if (!items.length) return null;
+  let nums = '', labels = '', total = 0;
+  items.forEach((d, i) => {
+    const sign = d.direction === 'owed_to_me' ? 1 : -1; const o = debtOpen(d); total += sign * o;
+    const n = plainNum(o), l = debtLabel(st, d);
+    if (i === 0) { nums = (sign < 0 ? '-' : '') + n; labels = (sign < 0 ? '- ' : '') + l; }
+    else { nums += ` ${sign > 0 ? '+' : '-'} ${n}`; labels += ` ${sign > 0 ? '+' : '-'} ${l}`; }
+  });
+  if (items.length > 1) nums += ` = ${total < 0 ? '-' : ''}${plainNum(total)}`;
+  return { text: `${nums}\n${labels}`, total, count: items.length };
+}
+
+// Saldar con una persona: cash > 0 = te pagó; cash < 0 = le pagaste; 0 = se cruzan las deudas.
+// Lo que le debías y tenía categoría se registra como tu gasto; lo demás no cuenta como gasto ni ingreso.
+export function settlePerson(st, person, cash, accountId, date) {
+  const items = openDebtsOf(st, person);
+  const owed = items.filter(d => d.direction === 'owed_to_me'), mine = items.filter(d => d.direction !== 'owed_to_me');
+  const O = owed.reduce((s, d) => s + debtOpen(d), 0), I = mine.reduce((s, d) => s + debtOpen(d), 0);
+  const net = O - I;
+  if (cash > 0 && cash > net) throw new Error('Es más de lo que te debe');
+  if (cash < 0 && -cash > -net) throw new Error('Es más de lo que le debes');
+  const note = `Cuenta con ${person}`;
+  const payIOwe = (list, budget) => { // salida de dinero por lo que le debías
+    let repay = 0; const repayDebts = [];
+    for (const d of list) {
+      const amt = Math.min(debtOpen(d), budget); if (amt <= 0) break; budget -= amt;
+      if (d.categoryId) { const t = addTxn(st, { type: 'expense', amount: amt, date, accountId, categoryId: d.categoryId, note: d.note || note, source: 'division' }); (d.payments ||= []).push({ date, amount: amt, txnId: t.id }); }
+      else { repay += amt; repayDebts.push([d, amt]); }
+    }
+    if (repay) { const t = addTxn(st, { type: 'repay', amount: repay, date, accountId, note, source: 'division' }); for (const [d, a] of repayDebts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
+  };
+  const collect = (list, budget) => { // entrada de dinero por lo que te debían
+    let got = 0; const parts = [];
+    for (const d of list) { const amt = Math.min(debtOpen(d), budget); if (amt <= 0) break; budget -= amt; got += amt; parts.push([d, amt]); }
+    if (got) { const t = addTxn(st, { type: 'reimburse', amount: got, date, accountId, note, source: 'division' }); for (const [d, a] of parts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
+  };
+  if (cash >= 0) { payIOwe(mine, I); collect(owed, cash + I); }
+  else { collect(owed, O); payIOwe(mine, -cash + O); }
+}
+
+// Junta todo lo pendiente con una persona en una sola línea "Deuda anterior" (no mueve dinero).
+export function consolidatePerson(st, person, date) {
+  const items = openDebtsOf(st, person); if (!items.length) return;
+  const net = items.reduce((s, d) => s + (d.direction === 'owed_to_me' ? 1 : -1) * debtOpen(d), 0);
+  for (const d of items) (d.payments ||= []).push({ date, amount: debtOpen(d), consolidated: true });
+  if (net !== 0) st.debts.push({ id: uid(), person: items[0].person, direction: net > 0 ? 'owed_to_me' : 'i_owe', amount: Math.abs(net), date, note: 'Deuda anterior', payments: [], createdAt: new Date().toISOString() });
+}
