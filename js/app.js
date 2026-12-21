@@ -487,7 +487,11 @@ VIEWS.reports = () => {
   const byCat = kind === 'expense' ? monthTotals(st, mk).byCat : incomeByCat(st, mk);
   const total = Object.values(byCat).reduce((a, b) => a + b, 0);
   const prevByCat = kind === 'expense' ? monthTotals(st, shiftMonth(mk, -1)).byCat : incomeByCat(st, shiftMonth(mk, -1));
-  const prev = Object.values(prevByCat).reduce((a, b) => a + b, 0);
+  let prev = Object.values(prevByCat).reduce((a, b) => a + b, 0);
+  if (mk === monthKey(today())) { // mes en curso: compara con el mes anterior hasta el mismo día
+    const pm = shiftMonth(mk, -1), lim = `${pm}-${today().slice(8)}`; prev = 0;
+    for (const t of st.txns) if (monthKey(t.date) === pm && t.date <= lim && t.type === kind) prev += toPEN(st, t, kind === 'expense' ? countedAmount(t) : t.amount);
+  }
   const slices = Object.entries(byCat).map(([id, v]) => { const c = byId(st.categories, id); return { id, value: v, color: c?.color || '#999', name: c?.name || 'Sin categoría', icon: c?.icon || '🏷️' }; }).sort((a, b) => b.value - a.value);
   const months = Array.from({ length: 12 }, (_, i) => shiftMonth(mk, i - 11)).map(m => { const t = monthTotals(st, m); return { mk: m, exp: t.exp, inc: t.inc }; });
   const avg3 = (() => { const ms = [1, 2, 3].map(i => monthTotals(st, shiftMonth(mk, -i)).exp); return Math.round(ms.reduce((a, b) => a + b, 0) / 3); })();
@@ -496,12 +500,12 @@ VIEWS.reports = () => {
   const diff = prev ? (total - prev) / prev : null;
   const hasSplits = kind === 'expense' && st.txns.some(t => t.split && monthKey(t.date) === mk);
   return { title: 'Reportes', body: [
-    h('div', { class: 'monthnav' }, btn('‹', () => { ui.repMonth = shiftMonth(mk, -1); render(); }, 'icon-btn'), h('strong', null, monthName(mk)),
-      btn('›', () => { ui.repMonth = shiftMonth(mk, 1); render(); }, 'icon-btn')),
+    h('div', { class: 'monthnav' }, btn(icon('back', 2.4), () => { ui.repMonth = shiftMonth(mk, -1); render(); }, 'icon-btn'), h('strong', null, monthName(mk)),
+      btn(icon('chev', 2.4), () => { ui.repMonth = shiftMonth(mk, 1); render(); }, 'icon-btn')),
     h('div', { class: 'seg' }, [['expense', 'Gastos'], ['income', 'Ingresos']].map(([k, l]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { ui.repKind = k; render(); } }, l))),
     card(donut(slices, total, kind === 'expense' ? 'gastado' : 'ingresos'),
       h('div', { class: 'stats' },
-        h('div', null, h('span', { class: 'lbl' }, 'vs. mes anterior'), h('strong', { class: diff === null ? '' : (diff > 0) === (kind === 'expense') ? 'neg' : 'pos' }, diff === null ? '—' : `${diff > 0 ? '+' : ''}${Math.round(diff * 100)}%`)),
+        h('div', null, h('span', { class: 'lbl' }, mk === monthKey(today()) ? 'vs. mes pasado a la fecha' : 'vs. mes anterior'), h('strong', { class: diff === null ? '' : (diff > 0) === (kind === 'expense') ? 'neg' : 'pos' }, diff === null ? '—' : `${diff > 0 ? '+' : ''}${Math.round(diff * 100)}%`)),
         kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Promedio por día'), h('strong', null, money(Math.round(total / days)))) : null,
         kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Promedio 3 meses previos'), h('strong', null, money(avg3))) : null),
       (() => { const t = monthTotals(st, mk); if (!t.inc) return h('p', { class: 'muted small center' }, 'Registra tus ingresos para ver cuánto te sobra cada mes.');
@@ -683,7 +687,7 @@ VIEWS.debts = () => {
   const people = peopleBalances(st);
   const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
   const closed = st.debts.filter(d => debtOpen(d) <= 0 && !(d.payments || []).some(x => x.consolidated)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
-  return { title: 'Divisiones', action: btn('+', () => go('debtNew'), 'icon-btn'), body: [
+  return { title: 'Divisiones', action: btn(icon('plus', 2.4), () => go('debtNew'), 'icon-btn'), body: [
     card(h('div', { class: 'kpi-row' }, h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Te deben'), h('strong', { class: 'pos' }, money(owed))),
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes'), h('strong', { class: 'neg' }, money(iOwe))))),
     h('div', { class: 'row gap' }, btn('+ Registrar deuda', () => go('debtNew'), 'primary'), btn('Importar de Splitwise', () => go('splitwise'), '')),
@@ -851,7 +855,7 @@ function planBar(pl) {
 VIEWS.plans = () => {
   const rows = commitments(st, 6); const active = st.plans.filter(pl => planPaidCount(pl) < pl.n), done = st.plans.filter(pl => planPaidCount(pl) >= pl.n);
   const any = rows.some(r => r.pay || r.receive);
-  return { title: 'Cuotas', action: btn('+', () => go('planEdit', {}), 'icon-btn'), body: [
+  return { title: 'Cuotas', action: btn(icon('plus', 2.4), () => go('planEdit', {}), 'icon-btn'), body: [
     h('p', { class: 'muted small' }, 'Compras en cuotas con tu tarjeta o con personas (familia, amigos), y también lo que otros te pagan en cuotas. Cada cuota se registra como gasto el mes que la pagas.'),
     btn('+ Nueva compra en cuotas', () => go('planEdit', {}), 'primary block'),
     any ? card(h('h2', null, 'Comprometido en los próximos meses'), h('table', { class: 'tbl' },
@@ -945,7 +949,7 @@ VIEWS.planPay = (p) => {
 // ================= Metas de ahorro =================
 VIEWS.goals = () => {
   const list = (st.goals || []).map(g => ({ g, ...goalInfo(st, g) }));
-  return { title: 'Metas de ahorro', action: btn('+', () => go('goalEdit', {}), 'icon-btn'), body: [
+  return { title: 'Metas de ahorro', action: btn(icon('plus', 2.4), () => go('goalEdit', {}), 'icon-btn'), body: [
     h('p', { class: 'muted small' }, 'Por ejemplo un fondo de emergencia o un viaje. Puedes anotar lo que separas a mano, o elegir una cuenta donde guardas ese ahorro.'),
     btn('+ Nueva meta', () => go('goalEdit', {}), 'primary block'),
     list.length ? card(list.map(goalBar)) : h('p', { class: 'muted center' }, 'Aún no tienes metas.')] };
@@ -1009,7 +1013,7 @@ VIEWS.budgets = () => {
 // ================= Gastos fijos =================
 VIEWS.recurring = () => {
   const found = detectRecurring(st);
-  return { title: 'Gastos fijos', action: btn('+', () => go('recurringEdit', {}), 'icon-btn'), body: [
+  return { title: 'Gastos fijos', action: btn(icon('plus', 2.4), () => go('recurringEdit', {}), 'icon-btn'), body: [
     h('div', { class: 'note' }, 'Nunca se registran solos. Cuando llega el día te aparecen en Inicio como sugerencia, y tú confirmas el monto real o los saltas ese mes.'),
     st.recurring.length ? h('div', { class: 'menu' }, st.recurring.map(r => h('button', { type: 'button', class: 'menu-i', onclick: () => go('recurringEdit', { id: r.id }) },
       h('span', { class: 'mi' }, byId(st.categories, r.categoryId)?.icon || '🔁'), h('span', { class: 'mt' }, r.name, h('small', null, `Día ${r.day} · aprox. ${money(r.amount)}${r.paused ? ' · pausado' : ''}`)), chev())))
@@ -1050,7 +1054,7 @@ VIEWS.categories = () => {
   const list = type => h('div', { class: 'menu' }, st.categories.filter(c => c.type === type).sort((a, b) => (!!a.archived - !!b.archived) || a.name.localeCompare(b.name, 'es')).map(c =>
     colorize(h('button', { type: 'button', class: 'menu-i' + (c.archived ? ' dim' : ''), onclick: () => go('categoryEdit', { id: c.id }) },
       h('span', { class: 'mi tint' }, c.icon), h('span', { class: 'mt' }, c.name, h('small', null, `${count[c.id] || 0} movimientos${c.archived ? ' · archivada' : ''}`)), chev()), c.color)));
-  return { title: 'Categorías', action: btn('+', () => go('categoryEdit', {}), 'icon-btn'), body: [h('h2', { class: 'sec' }, 'Gastos'), list('expense'), h('h2', { class: 'sec' }, 'Ingresos (tus fuentes: trabajos, ventas…)'), list('income')] };
+  return { title: 'Categorías', action: btn(icon('plus', 2.4), () => go('categoryEdit', {}), 'icon-btn'), body: [h('h2', { class: 'sec' }, 'Gastos'), list('expense'), h('h2', { class: 'sec' }, 'Ingresos (tus fuentes: trabajos, ventas…)'), list('income')] };
 };
 VIEWS.categoryEdit = (p) => {
   const c = p.id ? byId(st.categories, p.id) : null;

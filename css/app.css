@@ -231,3 +231,4 @@ input.emoji-in { width: 88px; font-size: 26px; text-align: center; }
 .tx-a.neg { color: var(--text); }
 .savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 10px 14px calc(10px + var(--safe-b)); background: var(--header); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: .5px solid var(--line); }
 .savebar .btn { width: 100%; margin: 0; }
+.row.gap { margin-bottom: 12px; } .card .row.gap:last-child { margin-bottom: 0; }
