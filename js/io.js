@@ -35,8 +35,21 @@ function existingCounts(st) {
 export function parseMonefy(text) {
   const rows = parseCsv(text);
   if (!rows.length) throw new Error('El archivo está vacío.');
-  const head = rows[0].map(x => norm(x));
+  const head = rows[0].map(x => norm(x.replace(/^\uFEFF/, '')));
   const col = name => head.indexOf(name);
+  // También acepta el CSV que exporta esta misma app (fecha, tipo, cuenta, categoria, monto, nota)
+  if (col('fecha') >= 0 && col('tipo') >= 0 && col('monto') >= 0) {
+    const iF = col('fecha'), iT = col('tipo'), iC = col('cuenta'), iK = col('categoria'), iM = col('monto'), iN = col('nota');
+    const out = [], errors = [];
+    rows.slice(1).forEach((r, i) => {
+      const date = (r[iF] || '').trim(), tipo = norm(r[iT]), amt = parseAmount((r[iM] || '').trim());
+      if (!r.join('').trim()) return;
+      if (tipo !== 'gasto' && tipo !== 'ingreso') { errors.push(`Fila ${i + 2}: ${r[iT]} omitido (solo gastos e ingresos)`); return; }
+      if (!validIso(date) || !amt || !(r[iK] || '').trim() || !(r[iC] || '').trim()) { errors.push(`Fila ${i + 2}: no se pudo leer`); return; }
+      out.push({ date, type: tipo === 'gasto' ? 'expense' : 'income', amount: Math.abs(amt), cat: r[iK].trim(), acc: r[iC].trim(), note: (iN >= 0 ? r[iN] || '' : '').trim() });
+    });
+    return { rows: out, errors, currencies: [] };
+  }
   const iDate = col('date'), iAcc = col('account'), iCat = col('category'), iAmt = col('amount');
   const iCur = col('currency'), iDesc = head.lastIndexOf('description');
   if (iDate < 0 || iAcc < 0 || iCat < 0 || iAmt < 0) throw new Error('No parece un CSV exportado de Monefy (faltan columnas date, account, category o amount).');

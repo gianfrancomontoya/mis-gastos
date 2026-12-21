@@ -20,6 +20,13 @@ Monefy (CSV, sin duplicar), pegado de movimientos generados por Claude
 (ver `FORMATO-PEGAR.md`), respaldo cifrado, exportación CSV, bloqueo con PIN y
 bloqueo automático.
 
+## Versión dentro de Claude
+El mismo código se publica también como artifact en la cuenta de Claude de su dueño
+(`python3 tools/build-artifact.py <salida>`). Ahí los datos van a la base de datos
+privada del artifact para que Claude pueda registrar movimientos desde el chat y
+analizarlos; el PIN solo bloquea la entrada. El esquema de datos, la exportación
+y cómo registra Claude un movimiento están en `DATOS.md`.
+
 ## Instalar en iPhone
 1. Abrir la dirección de la app en **Safari**.
 2. Compartir → **Agregar a pantalla de inicio**.

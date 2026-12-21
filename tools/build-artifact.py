@@ -1,0 +1,46 @@
+# Arma la copia de la app para publicarla como artifact de Claude (sin CSP propia, sin service worker,
+# con tema claro/oscuro del visor). Uso: python3 tools/build-artifact.py <carpeta-de-salida>
+import re, shutil, pathlib, sys
+src = pathlib.Path(__file__).resolve().parent.parent; out = pathlib.Path(sys.argv[1])
+if out.exists() and any(out.iterdir()):
+    prev = out / 'index.html'
+    if not (prev.exists() and 'claude:search' in prev.read_text()): sys.exit('La carpeta de salida no está vacía y no es una copia anterior: elige otra.')
+    shutil.rmtree(out)
+out.mkdir(parents=True)
+for d in ['js', 'fonts']: shutil.copytree(src / d, out / d)
+(out / 'icons').mkdir(); shutil.copy(src / 'icons/icon-192.png', out / 'icons/icon-192.png')
+(out / 'css').mkdir()
+css = (src / 'css/app.css').read_text()
+def block_end(s, i):
+    depth = 0
+    for j in range(i, len(s)):
+        if s[j] == '{': depth += 1
+        elif s[j] == '}':
+            depth -= 1
+            if depth == 0: return j
+    raise ValueError('unbalanced')
+def prefix(body, pre_root, pre):
+    rules = []
+    for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', body):
+        sels = [x.strip() for x in m.group(1).split(',')]
+        ns = [(pre_root + x[5:]) if x.startswith(':root') else (pre_root if x == 'html' else pre + ' ' + x) for x in sels]
+        rules.append(', '.join(ns) + ' {' + m.group(2) + '}')
+    return '\n'.join(rules)
+res = []; i = 0; pat = '@media (prefers-color-scheme: dark)'
+while True:
+    k = css.find(pat, i)
+    if k < 0: res.append(css[i:]); break
+    res.append(css[i:k]); ob = css.index('{', k); e = block_end(css, ob); body = css[ob + 1:e]
+    res.append(pat + ' {\n' + prefix(body, ':root:not([data-theme=light])', ':root:not([data-theme=light])') + '\n}\n')
+    res.append(prefix(body, ':root[data-theme=dark]', ':root[data-theme=dark]') + '\n')
+    i = e + 1
+css2 = ''.join(res) + '\n:root[data-theme=light] { color-scheme: light; }\n:root[data-theme=dark] { color-scheme: dark; }\n'
+(out / 'css/app.css').write_text(css2)
+html = (src / 'index.html').read_text()
+html = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>\n', '', html)
+html = re.sub(r'<meta name="(apple-mobile-web-app-[a-z-]+|mobile-web-app-capable|theme-color)"[^>]*>\n', '', html)
+html = re.sub(r'<link rel="(manifest|apple-touch-icon)"[^>]*>\n', '', html)
+html = html.replace('<title>Mis Gastos</title>', '<title>Mis Gastos</title>\n<meta name="claude:search" content="Mis Gastos es una app personal de control de gastos en soles y dólares, con un diseño cálido de arena y turquesa. Registras gastos, ingresos, cuentas, tarjetas, cuotas, deudas con amigos y metas de ahorro, y le pides a Claude que registre o analice tus movimientos. Parecida a Monefy o a una libreta de gastos.">')
+html = html.replace('<!doctype html>', '<!DOCTYPE html>')
+(out / 'index.html').write_text(html)
+print('built', sum(1 for _ in out.rglob('*') if _.is_file()), 'files')
