@@ -1278,8 +1278,10 @@ function updateBar() {
 }
 function registerSW() {
   navigator.serviceWorker.register('./sw.js').then(reg => {
-    const track = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { waitingSW = w; render(); } });
-    if (reg.waiting && navigator.serviceWorker.controller) { waitingSW = reg.waiting; }
+    // Si la app está bloqueada (sin datos abiertos), la versión nueva se aplica sola; si está abierta, aparece el aviso "Actualizar".
+    const ready = w => { if (!navigator.serviceWorker.controller) return; if (!st) w.postMessage('skipWaiting'); else { waitingSW = w; render(); } };
+    const track = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed') ready(w); });
+    if (reg.waiting) ready(reg.waiting);
     reg.addEventListener('updatefound', () => track(reg.installing));
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
   }).catch(() => {});
