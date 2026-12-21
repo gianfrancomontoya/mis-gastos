@@ -187,3 +187,4 @@ input.emoji-in { width: 80px; font-size: 24px; text-align: center; }
 pre.msg { white-space: pre-wrap; word-break: break-word; background: var(--chip); border-radius: 10px; padding: 10px 12px; font: 14px/1.5 ui-monospace, Menlo, monospace; margin: 6px 0 10px; }
 a.btn { text-decoration: none; text-align: center; display: inline-block; }
 .btn.wa { background: #1fa855; border-color: #1fa855; }
+.block-s { display: block; font-size: 13px; margin-top: 2px; }

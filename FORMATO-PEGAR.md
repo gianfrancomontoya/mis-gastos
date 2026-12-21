@@ -26,6 +26,9 @@ fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana, Luis
   existen, la vista previa avisa que se crearán (útil para detectar errores de
   escritura). Usa los nombres que ya tiene en la app.
 - **nota**: texto libre, opcional.
+- **tarjetas de crédito**: son cuentas. Una compra con tarjeta es `gasto` con la tarjeta
+  como cuenta. Pagar la tarjeta es `transferencia` del banco a la tarjeta
+  (`BCP > Visa BCP`), nunca un gasto, para no contar dos veces.
 - **dividir** (solo gastos, siempre al final): con montos = lo que debe cada
   persona; sin montos = partes iguales entre él y los nombrados. La app registra
   el gasto completo en su cuenta, cuenta como gasto solo su parte y anota a cada

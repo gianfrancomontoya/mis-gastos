@@ -228,3 +228,33 @@ export function consolidatePerson(st, person, date) {
   for (const d of items) (d.payments ||= []).push({ date, amount: debtOpen(d), consolidated: true });
   if (net !== 0) st.debts.push({ id: uid(), person: items[0].person, direction: net > 0 ? 'owed_to_me' : 'i_owe', amount: Math.abs(net), date, note: 'Deuda anterior', payments: [], createdAt: new Date().toISOString() });
 }
+
+// ---------- Tarjetas de crédito ----------
+// Una tarjeta es una cuenta con kind 'credit'. Su saldo negativo es lo que debes.
+// Comprar con ella = gasto en esa cuenta. Pagarla desde el banco = transferencia (no es gasto nuevo).
+function clampDay(mk, day) { return `${mk}-${String(Math.min(day, daysInMonth(mk))).padStart(2, '0')}`; }
+export function creditInfo(st, acc, ref = today()) {
+  if (acc.kind !== 'credit') return null;
+  const bal = (accountBalances(st)[acc.id]) || 0;
+  const owed = Math.max(0, -bal);
+  const info = { owed, limit: acc.limit || 0, available: acc.limit ? acc.limit - owed : null };
+  if (!acc.closeDay || !acc.dueDay) return info;
+  const mk = monthKey(ref);
+  let close = clampDay(mk, acc.closeDay); if (close > ref) close = clampDay(shiftMonth(mk, -1), acc.closeDay);
+  const due = clampDay(acc.dueDay > acc.closeDay ? monthKey(close) : shiftMonth(monthKey(close), 1), acc.dueDay);
+  // lo que debías al cierre, menos lo que pagaste después del cierre
+  let balAtClose = acc.initial || 0; let paidAfter = 0;
+  for (const t of st.txns) {
+    const into = t.type === 'transfer' ? (t.toAccountId === acc.id ? 1 : t.accountId === acc.id ? -1 : 0) : (t.accountId === acc.id ? TYPES[t.type].sign : 0);
+    if (!into) continue;
+    if (t.date <= close) balAtClose += into * t.amount;
+    else if (into > 0) paidAfter += t.amount;
+  }
+  const statement = Math.max(0, -balAtClose - paidAfter);
+  const daysLeft = Math.round((new Date(due + 'T12:00') - new Date(ref + 'T12:00')) / 864e5);
+  return { ...info, close, due, statement, daysLeft };
+}
+export function creditAlerts(st, ref = today()) {
+  return st.accounts.filter(a => a.kind === 'credit' && !a.archived).map(a => ({ acc: a, ...creditInfo(st, a, ref) }))
+    .filter(c => c.statement > 0 && c.daysLeft !== undefined && c.daysLeft <= 7);
+}

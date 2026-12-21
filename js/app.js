@@ -2,11 +2,11 @@ import { h, money, signedMoney, parseAmount, centsToInput, today, monthKey, shif
 import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, incomeByCat, budgetStatus, debtOpen, peopleBalances, knownPeople,
-  recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf } from './model.js';
+  recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts } from './model.js';
 import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: '', cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };
@@ -204,7 +204,10 @@ function colorize(el, color) { el.style.setProperty('--c', color); return el; }
 
 VIEWS.home = () => {
   const mk = monthKey(today());
-  const bal = accountBalances(st); const total = activeAccs().reduce((s, a) => s + bal[a.id], 0);
+  const bal = accountBalances(st);
+  const total = activeAccs().filter(a => a.kind !== 'credit').reduce((s, a) => s + bal[a.id], 0);
+  const cardDebt = activeAccs().filter(a => a.kind === 'credit').reduce((s, a) => s + Math.max(0, -bal[a.id]), 0);
+  const cards = creditAlerts(st);
   const mt = monthTotals(st, mk);
   const due = recurringDue(st);
   const budgets = budgetStatus(st, mk).filter(b => b.level !== 'ok');
@@ -218,15 +221,19 @@ VIEWS.home = () => {
     btn('Importar desde Monefy', () => go('import'), 'primary block')));
   if (st.txns.length && lastB > 14) body.push(h('div', { class: 'note warn' }, st.settings.lastBackupAt ? `Tu último respaldo fue hace ${Math.floor(lastB)} días. ` : 'Aún no tienes un respaldo. Si pierdes el teléfono, pierdes tus datos. ',
     btn('Hacer respaldo', () => go('backup'), 'small')));
-  if (st.txns.length && !st.settings.balancesSet && activeAccs().some(a => bal[a.id] < 0)) body.push(h('div', { class: 'note' },
+  for (const c of cards) body.push(h('div', { class: 'note ' + (c.daysLeft <= 2 ? 'warn' : '') },
+    h('strong', null, c.daysLeft < 0 ? `${c.acc.name} venció el ${shortDate(c.due)}. ` : c.daysLeft === 0 ? `${c.acc.name} vence hoy. ` : `${c.acc.name} vence en ${c.daysLeft} día${c.daysLeft === 1 ? '' : 's'} (${shortDate(c.due)}). `),
+    `Pago del estado de cuenta: ${money(c.statement)}. `,
+    btn('Registrar pago', () => go('edit', { payCard: c.acc.id, amount: c.statement }), 'small')));
+  if (st.txns.length && !st.settings.balancesSet && activeAccs().some(a => a.kind !== 'credit' && bal[a.id] < 0)) body.push(h('div', { class: 'note' },
     'Tu historial solo tiene gastos, así que el saldo sale negativo. Dime cuánto tienes hoy en cada cuenta y lo ajusto. ', btn('Ajustar saldos', () => go('accounts'), 'small')));
   body.push(card(h('div', { class: 'kpi-row' },
-    h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Saldo total'), h('strong', { class: total < 0 ? 'neg' : '' }, money(total))),
+    h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'En tus cuentas'), h('strong', { class: total < 0 ? 'neg' : '' }, money(total)), cardDebt ? h('small', { class: 'neg block-s' }, `Tarjetas: debes ${money(cardDebt)}`) : null),
     h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, `Gastado en ${monthName(mk).split(' ')[0]}`), h('strong', null, money(mt.exp)))),
     h('div', { class: 'kpi-row sm' },
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Ingresos del mes'), h('span', { class: 'pos' }, money(mt.inc))),
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Diferencia'), h('span', { class: mt.inc - mt.exp < 0 ? 'neg' : 'pos' }, signedMoney(mt.inc - mt.exp)))),
-    h('div', { class: 'acc-chips' }, activeAccs().map(a => h('button', { type: 'button', class: 'chip', onclick: () => go('accountEdit', { id: a.id }) }, `${a.name}: ${money(bal[a.id])}`)))));
+    h('div', { class: 'acc-chips' }, activeAccs().map(a => h('button', { type: 'button', class: 'chip', onclick: () => go('accountEdit', { id: a.id }) }, a.kind === 'credit' ? `${a.name}: debes ${money(Math.max(0, -bal[a.id]))}` : `${a.name}: ${money(bal[a.id])}`)))));
   if (due.length) body.push(card(h('h2', null, 'Gastos fijos por confirmar'),
     h('p', { class: 'muted small' }, 'No se registran solos. Confirma el monto real o sáltalo este mes.'),
     due.map(d => h('div', { class: 'sug' },
@@ -302,6 +309,7 @@ VIEWS.edit = (p) => {
     type: rec ? 'expense' : 'expense', amount: rec ? centsToInput(rec.amount) : '', categoryId: rec?.categoryId || '', accountId: rec?.accountId || lastAccount(), toAccountId: '',
     date: p.date || today(), note: rec?.name || '', split: [],
   };
+  if (p.payCard && !p._pc) { p._pc = 1; Object.assign(F, { type: 'transfer', toAccountId: p.payCard, amount: centsToInput(p.amount || 0), note: 'Pago de tarjeta', accountId: activeAccs().find(a => a.kind !== 'credit')?.id || F.accountId }); }
   const special = editing && !['expense', 'income', 'transfer'].includes(editing.type);
   const rerender = () => render();
   const typeSeg = h('div', { class: 'seg' }, [['expense', 'Gasto'], ['income', 'Ingreso'], ['transfer', 'Transferencia']].map(([k, l]) =>
@@ -309,8 +317,8 @@ VIEWS.edit = (p) => {
   const amt = h('input', { class: 'amount', inputmode: 'decimal', placeholder: '0.00', value: F.amount, 'aria-label': 'Monto', oninput: e => { F.amount = e.target.value; updMine(); } });
   const cats = F.type === 'transfer' || special ? null : h('div', { class: 'catgrid' }, activeCats(F.type).concat(F.categoryId && byId(st.categories, F.categoryId)?.archived ? [byId(st.categories, F.categoryId)] : []).map(c =>
     colorize(h('button', { type: 'button', class: 'cat' + (F.categoryId === c.id ? ' on' : ''), onclick: () => { F.categoryId = c.id; rerender(); } }, h('span', { class: 'ci' }, c.icon), h('span', { class: 'cn' }, c.name)), c.color)));
-  const accSel = select(activeAccs().map(a => [a.id, a.name]).concat(F.accountId && byId(st.accounts, F.accountId)?.archived ? [[F.accountId, accName(F.accountId)]] : []), F.accountId, v => { F.accountId = v; }, {});
-  const toSel = F.type === 'transfer' ? select([['', 'Elige destino'], ...activeAccs().map(a => [a.id, a.name])], F.toAccountId, v => { F.toAccountId = v; }) : null;
+  const accSel = select(activeAccs().map(a => [a.id, a.kind === 'credit' ? `💳 ${a.name}` : a.name]).concat(F.accountId && byId(st.accounts, F.accountId)?.archived ? [[F.accountId, accName(F.accountId)]] : []), F.accountId, v => { F.accountId = v; rerender(); }, {});
+  const toSel = F.type === 'transfer' ? select([['', 'Elige destino'], ...activeAccs().map(a => [a.id, a.kind === 'credit' ? `💳 ${a.name}` : a.name])], F.toAccountId, v => { F.toAccountId = v; rerender(); }) : null;
   const date = h('input', { type: 'date', value: F.date, onchange: e => { F.date = e.target.value; } });
   const note = h('input', { type: 'text', placeholder: 'Ej: menú, pasaje, Netflix…', value: F.note, maxlength: 140, oninput: e => { F.note = e.target.value; } });
   // notas frecuentes de esta categoría para registrar en 2 toques
@@ -393,6 +401,8 @@ VIEWS.edit = (p) => {
     amt, cats, freq,
     field(F.type === 'transfer' ? 'Desde' : 'Cuenta', accSel), toSel ? field('Hacia', toSel) : null,
     btn('+ Nueva cuenta', () => go('accountEdit', {}), 'link small'),
+    F.type === 'transfer' && byId(st.accounts, F.toAccountId)?.kind === 'credit' ? h('p', { class: 'muted small' }, 'Pago de tarjeta: baja lo que debes y no cuenta como gasto (los gastos ya se registraron al comprar).') : null,
+    F.type === 'expense' && byId(st.accounts, F.accountId)?.kind === 'credit' ? h('p', { class: 'muted small' }, 'Compra con tarjeta: cuenta como gasto hoy y suma a lo que debes en la tarjeta.') : null,
     h('div', { class: 'row gap' }, field('Fecha', date), field('Nota', note)),
     splitBox, err,
     btn(editing ? 'Guardar cambios' : 'Guardar', submit, 'primary block big'),
@@ -455,39 +465,66 @@ VIEWS.more = () => {
 // ================= Cuentas =================
 VIEWS.accounts = () => {
   const bal = accountBalances(st);
+  const row = a => {
+    const ci = creditInfo(st, a);
+    return colorize(h('button', { type: 'button', class: 'menu-i', onclick: () => go('accountEdit', { id: a.id }) },
+      h('span', { class: 'dot big' }), h('span', { class: 'mt' }, (ci ? '💳 ' : '') + a.name,
+        ci ? h('small', null, [ci.limit ? `Disponible ${money(ci.available)} de ${money(ci.limit)}` : '', ci.due ? `paga el ${shortDate(ci.due)}` : ''].filter(Boolean).join(' · ')) : null),
+      ci ? h('span', { class: ci.owed ? 'neg' : '' }, ci.owed ? `debes ${money(ci.owed)}` : 'sin deuda') : h('span', { class: bal[a.id] < 0 ? 'neg' : '' }, money(bal[a.id])), h('span', { class: 'chev' }, '›')), a.color);
+  };
+  const normal = st.accounts.filter(a => !a.archived && a.kind !== 'credit'), credit = st.accounts.filter(a => !a.archived && a.kind === 'credit');
   return { title: 'Cuentas', action: btn('+', () => go('accountEdit', {}), 'icon-btn'), body: [
-    h('p', { class: 'muted small' }, 'Agrega todas las que uses (BCP, Interbank, Yape, efectivo…). Solo guarda nombre y saldo: nunca pongas números de tarjeta o de cuenta.'),
-    btn('+ Agregar cuenta', () => go('accountEdit', {}), 'primary block'),
-    h('div', { class: 'menu' }, st.accounts.filter(a => !a.archived).map(a => colorize(h('button', { type: 'button', class: 'menu-i', onclick: () => go('accountEdit', { id: a.id }) },
-      h('span', { class: 'dot big' }), h('span', { class: 'mt' }, a.name), h('span', { class: bal[a.id] < 0 ? 'neg' : '' }, money(bal[a.id])), h('span', { class: 'chev' }, '›')), a.color))),
-    st.accounts.some(a => a.archived) ? h('p', { class: 'muted small' }, 'Archivadas: ' + st.accounts.filter(a => a.archived).map(a => a.name).join(', ')) : null,
-    h('p', { class: 'muted small' }, 'Toca una cuenta para ajustar su saldo real de hoy.')] };
+    h('p', { class: 'muted small' }, 'Agrega todas las que uses (BCP, Interbank, Yape, efectivo, tarjetas de crédito…). Solo guarda nombre y saldo: nunca pongas números de tarjeta o de cuenta.'),
+    h('div', { class: 'row gap' }, btn('+ Agregar cuenta', () => go('accountEdit', {}), 'primary'), btn('+ Tarjeta de crédito', () => go('accountEdit', { kind: 'credit' }), '')),
+    h('h2', { class: 'sec' }, 'Cuentas'), h('div', { class: 'menu' }, normal.map(row)),
+    credit.length ? [h('h2', { class: 'sec' }, 'Tarjetas de crédito'), h('div', { class: 'menu' }, credit.map(row)),
+      h('p', { class: 'muted small' }, 'Compras con la tarjeta = gasto en la tarjeta. Pagarla desde tu banco = transferencia a la tarjeta, no es un gasto nuevo.')] : null,
+    st.accounts.some(a => a.archived) ? h('p', { class: 'muted small' }, 'Archivadas: ' + st.accounts.filter(a => a.archived).map(a => a.name).join(', ')) : null] };
 };
 VIEWS.accountEdit = (p) => {
   const a = p.id ? byId(st.accounts, p.id) : null;
+  const F = p._f ||= { kind: a?.kind || p.kind || 'normal', color: a?.color || PALETTE[st.accounts.length % PALETTE.length] };
+  const credit = F.kind === 'credit';
   const bal = accountBalances(st); const cur = a ? bal[a.id] : 0;
-  const name = h('input', { type: 'text', value: a?.name || '', maxlength: 40, placeholder: 'Ej: BCP, Yape, Efectivo' });
-  const real = h('input', { inputmode: 'decimal', value: a ? centsToInput(cur) : '0.00' });
-  let color = a?.color || PALETTE[st.accounts.length % PALETTE.length];
-  const sw = swatches(() => color, c => { color = c; });
+  const name = h('input', { type: 'text', value: p._name ?? a?.name ?? '', maxlength: 40, placeholder: credit ? 'Ej: Visa BCP, Interbank Signature' : 'Ej: BCP, Yape, Efectivo', oninput: e => { p._name = e.target.value; } });
+  const real = h('input', { inputmode: 'decimal', value: credit ? centsToInput(Math.max(0, -cur)) : a ? centsToInput(cur) : '0.00' });
+  const limit = h('input', { inputmode: 'decimal', value: a?.limit ? centsToInput(a.limit) : '', placeholder: 'Ej: 5000' });
+  const closeDay = h('input', { inputmode: 'numeric', value: a?.closeDay || '', placeholder: '1-31' });
+  const dueDay = h('input', { inputmode: 'numeric', value: a?.dueDay || '', placeholder: '1-31' });
   const err = h('p', { class: 'err' });
   const used = a && st.txns.some(t => t.accountId === a.id || t.toAccountId === a.id);
-  return { title: a ? a.name : 'Nueva cuenta', body: [
-    field('Nombre', name), field(a ? 'Saldo real hoy' : 'Saldo inicial', real, a ? 'Si no coincide con lo que tienes de verdad, escribe el monto real y se ajusta sin tocar tu historial.' : null),
-    field('Color', sw), err,
+  return { title: a ? a.name : credit ? 'Nueva tarjeta' : 'Nueva cuenta', body: [
+    h('div', { class: 'seg' }, [['normal', 'Cuenta o efectivo'], ['credit', 'Tarjeta de crédito']].map(([k, l]) => h('button', { type: 'button', class: F.kind === k ? 'on' : '', onclick: () => { F.kind = k; render(); } }, l))),
+    field('Nombre', name),
+    credit ? [
+      field('Deuda actual hoy', real, 'Lo que debes hoy en la tarjeta (mira tu app del banco). Se ajusta sin tocar tu historial.'),
+      field('Línea de crédito', limit, 'Opcional. Para ver cuánto te queda disponible.'),
+      h('div', { class: 'row gap' }, field('Día de corte', closeDay), field('Día de pago', dueDay)),
+      h('p', { class: 'muted small' }, 'Con el día de corte y de pago te aviso en Inicio una semana antes de que venza, con el monto del estado de cuenta.')]
+      : field(a ? 'Saldo real hoy' : 'Saldo inicial', real, a ? 'Si no coincide con lo que tienes de verdad, escribe el monto real y se ajusta sin tocar tu historial.' : null),
+    field('Color', swatches(() => F.color, c => { F.color = c; })), err,
     btn('Guardar', () => {
       const n = name.value.trim(); const v = parseAmount(real.value);
       if (!n) return (err.textContent = 'Ponle un nombre.');
       if (/\d{8,}/.test(n.replace(/[\s-]/g, ''))) return (err.textContent = 'Parece un número de cuenta o tarjeta. Usa solo un nombre.');
       if (st.accounts.some(x => x !== a && !x.archived && norm(x.name) === norm(n))) return (err.textContent = 'Ya tienes una cuenta con ese nombre.');
-      if (v === null) return (err.textContent = 'Saldo inválido.');
-      if (a) { a.name = n; a.color = color; a.initial = (a.initial || 0) + (v - cur); st.settings.balancesSet = true; }
-      else st.accounts.push({ id: uid(), name: n, initial: v, color });
-      ui.stack.pop(); commit('Cuenta guardada');
+      if (v === null || (credit && v < 0)) return (err.textContent = credit ? 'Deuda inválida.' : 'Saldo inválido.');
+      const extra = {};
+      if (credit) {
+        const l = limit.value.trim() ? parseAmount(limit.value) : 0; if (l === null || l < 0) return (err.textContent = 'Línea inválida.');
+        const c = closeDay.value.trim() ? parseInt(closeDay.value, 10) : 0, d = dueDay.value.trim() ? parseInt(dueDay.value, 10) : 0;
+        if ((c && !(c >= 1 && c <= 31)) || (d && !(d >= 1 && d <= 31))) return (err.textContent = 'Los días van del 1 al 31.');
+        if (!!c !== !!d) return (err.textContent = 'Pon los dos días (corte y pago) o ninguno.');
+        Object.assign(extra, { kind: 'credit', limit: l, closeDay: c || undefined, dueDay: d || undefined });
+      } else extra.kind = undefined;
+      const target = credit ? -v : v;
+      if (a) { Object.assign(a, { name: n, color: F.color }, extra); a.initial = (a.initial || 0) + (target - cur); for (const k of Object.keys(a)) if (a[k] === undefined) delete a[k]; st.settings.balancesSet = true; }
+      else { const acc = { id: uid(), name: n, initial: target, initialDate: today(), color: F.color, ...extra }; for (const k of Object.keys(acc)) if (acc[k] === undefined) delete acc[k]; st.accounts.push(acc); }
+      ui.stack.pop(); commit(credit ? 'Tarjeta guardada' : 'Cuenta guardada');
     }, 'primary block'),
-    a ? btn(used ? 'Archivar cuenta' : 'Borrar cuenta', () => {
+    a ? btn(used ? 'Archivar' : 'Borrar', () => {
       if (used) { if (!confirm('Se ocultará de las opciones, pero su historial se queda.')) return; a.archived = true; }
-      else { if (!confirm('¿Borrar esta cuenta?')) return; st.accounts = st.accounts.filter(x => x !== a); }
+      else { if (!confirm('¿Borrar?')) return; st.accounts = st.accounts.filter(x => x !== a); }
       ui.stack.pop(); commit();
     }, 'danger block') : null] };
 };
