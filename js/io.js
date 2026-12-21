@@ -90,7 +90,7 @@ export function applyImport(st, plan) {
 //   fecha | ingreso | monto | categoría | cuenta | nota
 //   fecha | transferencia | monto | Origen > Destino | nota
 // fecha: AAAA-MM-DD, "hoy" o "ayer". Líneas vacías o que empiezan con # se ignoran.
-const TYPE_WORDS = { gasto: 'expense', g: 'expense', egreso: 'expense', ingreso: 'income', i: 'income', transferencia: 'transfer', t: 'transfer' };
+const TYPE_WORDS = { gasto: 'expense', g: 'expense', egreso: 'expense', ingreso: 'income', i: 'income', transferencia: 'transfer', t: 'transfer', 'me debe': 'owed', 'le debo': 'iowe' };
 function parseDate(t) {
   const n = norm(t);
   if (n === 'hoy') return today();
@@ -131,6 +131,11 @@ export function parsePaste(st, text) {
     const date = parseDate(f[0]); if (!date) { item.error = 'fecha inválida'; return; }
     const type = TYPE_WORDS[norm(f[1])]; if (!type) { item.error = 'tipo debe ser gasto, ingreso o transferencia'; return; }
     const amount = parseAmount(f[2]); if (amount === null || amount <= 0) { item.error = 'monto inválido'; return; }
+    if (type === 'owed' || type === 'iowe') { // deuda que ya existía: no mueve tus cuentas
+      if (!f[3]) { item.error = 'falta la persona'; return; }
+      Object.assign(item, { ok: true, txn: { type, date, amount, person: f[3], note: f.slice(4).join(' | ') } });
+      return;
+    }
     if (type === 'transfer') {
       const m = f[3].split(/>|→/).map(x => x.trim());
       if (m.length !== 2 || !m[0] || !m[1]) { item.error = 'usa "Origen > Destino"'; return; }
@@ -160,6 +165,10 @@ export function applyPaste(st, parsed) {
   const batch = uid(); let n = 0;
   for (const it of parsed.items) {
     if (!it.ok) continue; const x = it.txn; n++;
+    if (x.type === 'owed' || x.type === 'iowe') {
+      st.debts.push({ id: uid(), person: x.person.trim(), direction: x.type === 'owed' ? 'owed_to_me' : 'i_owe', amount: x.amount, date: x.date, note: x.note, payments: [], batch, createdAt: new Date().toISOString() });
+      continue;
+    }
     if (x.type === 'transfer') {
       addTxn(st, { type: 'transfer', amount: x.amount, date: x.date, accountId: ensureAccount(st, x.from).id, toAccountId: ensureAccount(st, x.to).id, note: x.note, source: 'claude', batch });
       continue;
@@ -186,4 +195,29 @@ export function exportCsv(st) {
       t.categoryId ? byId(st.categories, t.categoryId)?.name : '', (t.amount / 100).toFixed(2), t.split ? (t.split.mine / 100).toFixed(2) : '', t.note].map(cell).join(','));
   }
   return '\uFEFF' + L.join('\r\n') + '\r\n';
+}
+
+// ---------- Splitwise (CSV de "Exportar como hoja de cálculo") ----------
+// Columnas: Date, Description, Category, Cost, Currency, <Persona 1>, <Persona 2>, ...
+// La fila "Total balance" trae el saldo final de cada uno (positivo = le deben).
+export function parseSplitwise(text) {
+  const rows = parseCsv(text);
+  const hi = rows.findIndex(r => norm(r[0]) === 'date' && norm(r[1]) === 'description');
+  if (hi < 0) throw new Error('No parece un CSV exportado de Splitwise.');
+  const head = rows[hi].map(x => x.trim());
+  const iCur = head.findIndex(x => norm(x) === 'currency');
+  if (iCur < 0) throw new Error('No parece un CSV exportado de Splitwise.');
+  const people = head.slice(iCur + 1).map((n, k) => ({ name: n, col: iCur + 1 + k })).filter(p => p.name);
+  if (people.length < 2) throw new Error('El archivo no trae las columnas de las personas.');
+  const body = rows.slice(hi + 1).filter(r => r.some(x => x.trim()));
+  const totalRow = body.find(r => norm(r[1]) === 'total balance');
+  const items = body.filter(r => r !== totalRow);
+  const currencies = new Set(items.map(r => (r[iCur] || '').trim()).filter(Boolean));
+  const bal = {};
+  for (const p of people) {
+    if (totalRow) bal[p.name] = parseAmount((totalRow[p.col] || '0').trim()) ?? 0;
+    else bal[p.name] = items.reduce((s, r) => s + (parseAmount((r[p.col] || '0').trim()) ?? 0), 0);
+  }
+  const dates = items.map(r => r[0]).filter(x => /^\d{4}-\d{2}-\d{2}/.test(x)).sort();
+  return { people: people.map(p => p.name), bal, count: items.length, currencies: [...currencies], last: dates[dates.length - 1]?.slice(0, 10) };
 }
