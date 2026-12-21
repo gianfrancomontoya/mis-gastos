@@ -1,0 +1,132 @@
+# Datos de Mis Gastos: esquema y exportación
+
+Este documento describe cómo guarda sus datos Mis Gastos, para poder leerlos,
+moverlos a otra herramienta o a otra IA, y para que Claude registre movimientos
+desde el chat. **Este repositorio solo tiene código: nunca subas aquí datos reales.**
+
+La app funciona de dos formas con el mismo código:
+
+| Modo | Dónde viven los datos | Protección |
+|---|---|---|
+| App del iPhone (GitHub Pages) | IndexedDB del teléfono | Cifrados con AES-256-GCM bajo el PIN |
+| Dentro de la cuenta de Claude (artifact) | Base de datos privada del artifact, solo de su dueño | El PIN bloquea la entrada a la app; los datos **no** están cifrados con el PIN, para que Claude pueda leerlos |
+
+Nunca se guardan números de tarjeta, de cuenta ni claves. Las cuentas se guardan
+solo con su nombre y su saldo.
+
+## Convenciones
+
+- **Montos**: enteros en céntimos (`2050` = S/ 20.50). Siempre positivos; el tipo dice el signo.
+- **Moneda**: la de la cuenta. Una cuenta con `currency: "USD"` lleva sus montos en
+  centavos de dólar; si no tiene `currency`, es en soles (PEN).
+- **Fechas**: `AAAA-MM-DD` en hora de Lima. `createdAt` es ISO 8601 con hora.
+- **ids**: 24 caracteres hexadecimales al azar (`crypto.getRandomValues`).
+- Los nombres se comparan sin mayúsculas ni tildes.
+
+## Estado completo (el objeto `st`)
+
+```
+v                  1
+settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt, ... }
+accounts[]         cuentas
+categories[]       categorías
+txns[]             movimientos
+debts[]            deudas con personas
+budgets            { <categoryId>: límite mensual en céntimos }
+recurring[]        gastos fijos (solo sugerencias que él confirma)
+dismissedRecurring[]
+plans[]            compras en cuotas (con banco o con personas)
+goals[]            metas de ahorro
+lock               solo en modo Claude: { kind, salt, iter, hash } del PIN (PBKDF2-SHA256). Nunca se exporta.
+```
+
+### Cuenta
+```
+{ id, name, initial, color, currency?: "USD", archived?: true,
+  kind?: undefined (dinero) | "credit" (tarjeta: limit, closeDay, dueDay) | "invest" (inversión) }
+```
+Saldo de una cuenta = `initial` + ingresos − gastos ± transferencias (ver `accountBalances` en `js/model.js`).
+En una tarjeta, un saldo negativo es deuda.
+
+### Categoría
+```
+{ id, name, type: "expense" | "income", icon, color, glyph?, archived? }
+```
+
+### Movimiento (txn)
+```
+{ id, type, date, amount, accountId, categoryId, note, createdAt,
+  toAccountId?, toAmount?,      // transferencias (toAmount si cambia de moneda)
+  rate?,                        // tipo de cambio usado en cuentas en dólares
+  split?: { mine, people: [{ person, amount }] },  // gasto dividido: mine es lo suyo
+  source?, batch?, person? }
+```
+`type`:
+
+| type | Qué es | ¿Cuenta como gasto o ingreso? |
+|---|---|---|
+| `expense` | Gasto | Gasto (si hay `split`, solo `split.mine`) |
+| `income` | Ingreso | Ingreso |
+| `transfer` | Entre sus cuentas (`accountId` → `toAccountId`) | No |
+| `lend` | Le prestó dinero a alguien | No |
+| `reimburse` | Le devolvieron dinero | No |
+| `repay` | Pagó una deuda suya | No |
+
+### Deuda con una persona
+```
+{ id, person, direction: "owed_to_me" | "i_owe", amount, date, note,
+  payments: [{ amount, date, ... }], txnId?, createdAt? }
+```
+Pendiente = `amount` − suma de `payments`.
+
+## Cómo se guarda en la base de datos de Claude
+
+Todo va bajo la carpeta privada del dueño, `data/users/<uid>/` (`<uid>` lo da `db_whoami`).
+
+| Documento | Contenido |
+|---|---|
+| `data/users/<uid>/mg` | Configuración: `v, settings, accounts, categories, budgets, recurring, dismissedRecurring, plans, goals, lock` |
+| `data/users/<uid>/mg/txns/<AAAA-MM>` | `{ items: { <id>: movimiento sin el campo id } }`, un documento por mes según `date` |
+| `data/users/<uid>/mg/debts/<AAAA>` | `{ items: { <id>: deuda sin el campo id } }`, un documento por año según `date` |
+
+Un documento de mes vacío se borra. La app escucha los cambios en vivo: lo que
+Claude escribe aparece en la app abierta.
+
+## Cómo registra Claude un movimiento desde el chat
+
+1. `db_whoami` → su `<uid>`.
+2. `db_get data/users/<uid>/mg` → buscar en `accounts` y `categories` el `id` por nombre
+   (sin importar tildes). Usar solo categorías y cuentas que ya existen y no estén
+   archivadas; si no hay una que calce, preguntarle a él antes de crear una.
+3. Armar el movimiento con un id nuevo de 24 caracteres hex, monto en céntimos y la fecha que él dijo
+   (hoy, en hora de Lima, si no dijo otra).
+4. `db_get` del documento del mes (`data/users/<uid>/mg/txns/<AAAA-MM>`, según `date`) para tener su versión,
+   y `db_write` con la operación **merge** sobre ese documento, con `ifVersion` si ya existe:
+
+```json
+{ "items": { "3f9c0a1b2c3d4e5f60718293": {
+  "type": "expense", "date": "2026-12-21", "amount": 2000,
+  "accountId": "<id de Yape>", "categoryId": "<id de Taxi>",
+  "note": "taxi", "createdAt": "2026-12-21T15:04:00.000Z", "source": "claude" } } }
+```
+
+   El merge solo agrega esa entrada y no toca las demás. Si el documento del mes no
+   existe, se crea con esa sola entrada. Si la versión cambió (él estaba usando la app), volver a leer y repetir.
+5. Para corregir uno: merge del mismo id con los campos que cambian. Para borrarlo:
+   merge con `{ "items": { "<id>": { "__delete__": true } } }`.
+   Si cambia de mes, borrarlo del mes viejo y escribirlo en el nuevo.
+6. Confirmarle en una línea lo que quedó registrado.
+
+Cosas que Claude **no** hace desde el chat: cambiar `lock`, borrar meses enteros,
+escribir números de tarjeta o de cuenta, o registrar algo que él no dijo.
+
+## Exportar y llevarse los datos
+
+- **Más → Respaldo y exportar → Exportar todo (JSON)**: archivo
+  `{ "formato": "mis-gastos", "version": 1, "exportado": ..., "datos": <estado completo sin lock> }`.
+  Es el estado descrito arriba, legible por cualquier programa.
+- **Exportar movimientos (CSV)**: columnas
+  `fecha, tipo, cuenta, cuenta_destino, categoria, monto, moneda, mi_parte, monto_recibido, nota`
+  (montos con punto decimal). La app puede volver a importar este CSV sin duplicar.
+- **Respaldo cifrado** (opcional): el mismo estado cifrado con una contraseña,
+  compatible entre la app del iPhone y la versión de Claude.

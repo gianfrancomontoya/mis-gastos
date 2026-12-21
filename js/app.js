@@ -7,15 +7,20 @@ import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, 
 import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
+import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.0.2';
+const APP_VERSION = '2.1.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
+// Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
+const CLOUD = typeof globalThis.claude?.use === 'function';
+let cloud = null, held = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: monthKey(today()), cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };
 
 // ================= Guardado =================
 let saveChain = Promise.resolve();
 function save() {
+  if (CLOUD) { if (st && cloud) { cloud.attach(st); saveChain = cloud.push(); } return saveChain; }
   if (!st || !dek) return saveChain;
   const p = encryptJson(dek, st); // serializa ahora mismo
   saveChain = saveChain.then(() => p).then(box => db.set('vault', box)).catch(e => { console.error(e); toast('No se pudo guardar. Intenta de nuevo.', 'bad'); });
@@ -29,6 +34,21 @@ function toast(text, kind = '') {
   document.body.appendChild(t);
   setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3100);
 }
+// Diálogos propios (dentro de Claude no se permiten los del navegador)
+function dialog(msg, { ok = 'Sí', cancel = 'Cancelar', danger = /borrar|quitar|eliminar|reemplazar/i.test(msg), input = null } = {}) {
+  return new Promise(res => {
+    const prev = document.activeElement;
+    const inp = input !== null ? h('input', { type: 'text', inputmode: 'decimal', value: input }) : null;
+    const close = v => { ov.classList.add('out'); setTimeout(() => ov.remove(), 160); try { prev?.focus?.({ preventScroll: true }); } catch {} res(v); };
+    const okBtn = btn(ok, () => close(inp ? inp.value : true), danger ? 'danger-solid' : 'primary');
+    const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(inp ? null : false); } },
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, h('p', null, msg), inp, h('div', { class: 'row gap' }, btn(cancel, () => close(inp ? null : false)), okBtn)));
+    ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(inp ? null : false); if (e.key === 'Enter' && inp) close(inp.value); });
+    document.body.appendChild(ov); (inp || okBtn).focus();
+  });
+}
+const confirmBox = msg => dialog(msg);
+const textBox = (msg, value = '') => dialog(msg, { ok: 'Guardar', input: value, danger: false });
 function go(view, params = {}) { ui.stack.push({ view, params }); render(); window.scrollTo(0, 0); }
 function back() { ui.stack.pop(); render(); }
 function tab(name) { ui.tab = name; ui.stack = []; render(); window.scrollTo(0, 0); }
@@ -90,7 +110,13 @@ const m$ = (cents, id) => money(cents, { cur: curOf(id) });
 const planCur = pl => pl.withKind === 'card' ? curOf(pl.accountId) : 'PEN';
 const catOf = t => byId(st.categories, t.categoryId);
 const accName = id => byId(st.accounts, id)?.name || '—';
-function downloadFile(name, text, mime) {
+async function downloadFile(name, text, mime) {
+  if (CLOUD) {
+    const dl = await globalThis.claude.use('downloads');
+    if (!dl) { toast('Aquí no se pueden guardar archivos. Abre la app en el navegador o en una computadora.', 'bad'); return false; }
+    try { await dl.save({ filename: name, data: text }); return true; }
+    catch (e) { if (e?.code !== 'declined') toast(e?.code === 'host_unavailable' ? 'Esta app de Claude no puede guardar archivos. Ábrela en el navegador.' : 'No se pudo guardar el archivo.', 'bad'); return false; }
+  }
   const file = new File([text], name, { type: mime });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     return navigator.share({ files: [file], title: name }).then(() => true).catch(e => { if (e.name === 'AbortError') return false; return fallback(); });
@@ -129,12 +155,14 @@ window.addEventListener('pagehide', () => document.body.classList.add('shield'))
 window.addEventListener('pageshow', () => { if (!hiddenAt) document.body.classList.remove('shield'); });
 function lock(reason) {
   if (ui.demo) { location.replace(location.pathname); return; }
+  if (CLOUD) { if (!st?.lock && !held?.lock) return; held = st || held; clearTimeout(idleTimer); st = null; ui.stack = []; ui.tab = 'home'; root.replaceChildren(); cloudLock(reason); return; }
   clearTimeout(idleTimer); st = null; dek = null; ui.stack = []; ui.tab = 'home';
   root.replaceChildren(); renderLock(reason);
 }
 
 // ================= Inicio / PIN =================
 async function boot() {
+  if (CLOUD) return cloudBoot();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) registerSW();
   try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch {}
   if (new URLSearchParams(location.search).get('demo') === '1') {
@@ -220,6 +248,73 @@ function renderLock(reason) {
   setTimeout(() => p.focus(), 50);
 }
 
+// ================= Modo cuenta de Claude =================
+const logo = () => h('div', { class: 'logo' }, 'S/');
+const attemptsKey = 'mg-attempts';
+const getAttempts = () => { try { return JSON.parse(localStorage.getItem(attemptsKey)) || { fails: 0, until: 0 }; } catch { return { fails: 0, until: 0 }; } };
+const setAttempts = a => { try { localStorage.setItem(attemptsKey, JSON.stringify(a)); } catch {} };
+async function cloudBoot() {
+  const msg = h('p', { class: 'muted' }, 'Abriendo tus datos…');
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, 'Mis Gastos'), msg));
+  const slow = setTimeout(() => { msg.textContent = 'Está tardando más de lo normal. Revisa tu conexión; sigo intentando.'; }, 10000);
+  cloud = await cloudConnect(90000);
+  if (!cloud) { clearTimeout(slow); msg.textContent = 'No pude abrir tus datos. Abre Mis Gastos desde tu cuenta de Claude, con la sesión iniciada.'; return; }
+  let data;
+  try { data = await cloud.load(); } catch (e) { clearTimeout(slow); console.error(e); msg.textContent = 'No pude leer tus datos ahora. Vuelve a abrir la app en un momento.'; return; }
+  clearTimeout(slow);
+  cloud.onRemote = () => { if (!st) return; if (!ui.stack.length || ui.stack[ui.stack.length - 1].view === 'ask') render(); };
+  cloud.onError = e => toast(e?.code === 'quota_exceeded' ? 'La base de datos está llena: no se pudo guardar.' : 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.', 'bad');
+  if (!data) return cloudWelcome();
+  held = upgrade(data); cloud.attach(held); cloud.listen();
+  if (held.lock) cloudLock(); else { st = held; held = null; resetIdle(); render(); }
+}
+function cloudWelcome() {
+  let kind = 'digits';
+  const p1 = pinInput(kind, { placeholder: 'Mínimo 6 dígitos' }), p2 = pinInput(kind, { placeholder: 'Repite tu PIN' });
+  const err = h('p', { class: 'err' });
+  const create = btn('Crear mi PIN y empezar', async () => {
+    err.textContent = '';
+    if (!validPin(p1.value, kind)) { err.textContent = 'Usa entre 6 y 12 dígitos.'; return; }
+    if (/^(\d)\1+$/.test(p1.value) || '0123456789012'.includes(p1.value) || '9876543210987'.includes(p1.value)) { err.textContent = 'Ese PIN es muy fácil de adivinar. Elige otro.'; return; }
+    if (p1.value !== p2.value) { err.textContent = 'Los dos no coinciden.'; return; }
+    create.disabled = true; create.textContent = 'Preparando…';
+    try {
+      st = newState(); st.lock = await makeLock(p1.value, kind); p1.value = p2.value = '';
+      cloud.attach(st); cloud.listen(); await cloud.push(); resetIdle(); ui.tab = 'home'; render();
+      toast('Listo. Tu app está en tu cuenta de Claude.');
+    } catch (e) { console.error(e); err.textContent = 'No se pudo guardar. Intenta de nuevo.'; create.disabled = false; create.textContent = 'Crear mi PIN y empezar'; }
+  }, 'primary block');
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, 'Mis Gastos'),
+    h('p', { class: 'muted' }, 'Tu app de gastos, ahora dentro de tu cuenta de Claude. Puedes decirle a Claude en el chat lo que gastaste y él lo registra aquí, y revisar tus números con él.'),
+    card(h('h2', null, 'Crea tu PIN'),
+      h('p', { class: 'muted small' }, 'Protege la entrada a la app en este dispositivo. Tus datos se guardan en tu cuenta de Claude (no cifrados con el PIN), para que Claude pueda leerlos y ayudarte.'),
+      field('PIN', p1), field('Confirmar', p2), err, create,
+      h('p', { class: 'muted small' }, 'Después podrás traer todo lo que tienes en la app del iPhone desde Más → Respaldo → Restaurar.'))));
+  p1.focus();
+}
+function cloudLock(reason) {
+  const lockInfo = held?.lock; const kind = lockInfo?.kind || 'digits';
+  const p = pinInput(kind, { placeholder: kind === 'digits' ? 'PIN' : 'Contraseña', 'aria-label': 'PIN' });
+  const err = h('p', { class: 'err' }, reason || '');
+  const go2 = btn('Abrir', unlock, 'primary block');
+  async function unlock() {
+    const a = getAttempts();
+    if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${Math.ceil((a.until - Date.now()) / 1000)} s.`; return; }
+    if (!p.value) return;
+    go2.disabled = true; go2.textContent = 'Abriendo…'; err.textContent = '';
+    const ok = await checkLock(p.value, held.lock); p.value = '';
+    if (ok) { setAttempts({ fails: 0, until: 0 }); st = held; held = null; resetIdle(); render(); return; }
+    a.fails = (a.fails || 0) + 1; if (a.fails >= 5) a.until = Date.now() + Math.min(3600, 30 * 2 ** (a.fails - 5)) * 1000; setAttempts(a);
+    err.textContent = a.fails >= 5 ? `PIN incorrecto. Espera ${Math.round((a.until - Date.now()) / 1000)} s para reintentar.` : `PIN incorrecto (${a.fails} de 5 intentos antes de esperar).`;
+    go2.disabled = false; go2.textContent = 'Abrir'; p.focus();
+  }
+  p.addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
+  root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, 'Mis Gastos'),
+    card(field(kind === 'digits' ? 'Ingresa tu PIN' : 'Ingresa tu contraseña', p), err, go2),
+    h('p', { class: 'muted small center' }, 'Tus datos están en tu cuenta de Claude.')));
+  setTimeout(() => p.focus(), 50);
+}
+
 // ================= Estructura principal =================
 const VIEWS = {};
 function render() {
@@ -259,6 +354,7 @@ function txRow(t) {
 }
 function colorize(el, color) { el.style.setProperty('--c', color); return el; }
 
+const askBar = () => h('button', { type: 'button', class: 'askbar', onclick: () => go('ask') }, tile('sparkles', '#7A5C99'), h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, 'Pídele a Claude'), h('span', { class: 'tx-s' }, '"Gasté 20 en taxi" o "¿en qué gasté más?"')), chev());
 VIEWS.home = () => {
   const mk = monthKey(today());
   const bal = accountBalances(st);
@@ -270,11 +366,13 @@ VIEWS.home = () => {
   const people = peopleBalances(st); const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
   const lastB = st.settings.lastBackupAt ? (Date.now() - new Date(st.settings.lastBackupAt)) / 864e5 : Infinity;
   const body = [];
-  if (!isStandalone()) body.push(h('div', { class: 'note warn small' }, 'Instálala: en Safari toca Compartir → "Agregar a pantalla de inicio".'));
+  if (!CLOUD && !isStandalone()) body.push(h('div', { class: 'note warn small' }, 'Instálala: en Safari toca Compartir → "Agregar a pantalla de inicio".'));
   if (!st.txns.length) {
     body.push(card(h('h2', null, 'Empieza aquí'),
-      h('p', { class: 'muted' }, 'Trae tu historial de Monefy o registra tu primer gasto con el botón +.'),
-      btn('Importar desde Monefy', () => go('import'), 'primary block')));
+      h('p', { class: 'muted' }, CLOUD ? 'Trae lo que tienes en la app del iPhone (su respaldo), tu historial de Monefy, o registra tu primer gasto con el botón +.' : 'Trae tu historial de Monefy o registra tu primer gasto con el botón +.'),
+      CLOUD ? btn('Restaurar respaldo de la app anterior', () => go('restore'), 'primary block') : null,
+      btn('Importar desde Monefy', () => go('import'), CLOUD ? 'block' : 'primary block')));
+    if (CLOUD) body.push(askBar());
     return { title: 'Mis Gastos', body, action: h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Bloquear', onclick: () => lock() }, icon('lock', 1.9)) };
   }
   // 1) Una cifra grande: lo que tienes disponible
@@ -293,6 +391,7 @@ VIEWS.home = () => {
     h('div', { class: 'month-f muted small' }, mt.inc
       ? [h('span', null, `Ingresos ${money(mt.inc)}`), h('span', { class: left < 0 ? 'neg' : 'pos' }, left >= 0 ? `Te sobra ${money(left)}` : `Te pasaste ${money(-left)}`)]
       : [h('span', null, 'Sin ingresos este mes'), h('span', { class: 'link-t' }, 'Ver reporte')]))));
+  if (CLOUD) body.push(askBar());
   // 3) Solo lo que pide una acción
   const todo = [];
   const row = (ic, t, sub, act, onclick, color) => h(onclick ? 'button' : 'div', { type: onclick ? 'button' : null, class: 'tx todo' + (onclick ? '' : ' static'), onclick },
@@ -484,9 +583,9 @@ VIEWS.edit = (p) => {
     if (t.type === 'expense') { const b = budgetStatus(st, monthKey(t.date)).find(b => b.cat.id === t.categoryId); if (b && b.level !== 'ok') msg = b.level === 'over' ? `Registrado. Te pasaste del presupuesto de ${b.cat.name}.` : `Registrado. Vas en ${Math.round(b.pct * 100)}% de ${b.cat.name}.`; }
     ui.stack.pop(); toast(msg, msg.includes('pasaste') ? 'bad' : ''); render();
   }
-  function del() {
+  async function del() {
     const extra = linked.length ? ' También se borrarán sus divisiones pendientes.' : '';
-    if (!confirm('¿Borrar este movimiento?' + extra)) return;
+    if (!await confirmBox('¿Borrar este movimiento?' + extra)) return;
     st.txns = st.txns.filter(t => t.id !== editing.id); st.debts = st.debts.filter(d => d.txnId !== editing.id);
     for (const d of st.debts) d.payments = (d.payments || []).filter(pm => pm.txnId !== editing.id);
     ui.stack.pop(); commit('Movimiento borrado');
@@ -558,7 +657,8 @@ VIEWS.more = () => {
       item('repeat', '#7A5C99', 'Gastos fijos', 'recurring', 'Sugerencias que tú confirmas'),
       item('tags', '#3B9C8F', 'Categorías', 'categories')),
     h('div', { class: 'menu' },
-      item('clipboard-paste', '#5D6F9E', 'Pegar desde Claude', 'paste', 'Registra varios movimientos de golpe'),
+      CLOUD ? item('sparkles', '#7A5C99', 'Pídele a Claude', 'ask', 'Registra con tus palabras o pregunta por tus gastos') : null,
+      item('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde Claude', 'paste', 'Registra varios movimientos de golpe'),
       item('download', '#A0715A', 'Importar desde Monefy', 'import'),
       item('hard-drive-download', '#1E8A60', 'Respaldo y exportar', 'backup', st.settings.lastBackupAt ? `Último: ${shortDate(st.settings.lastBackupAt.slice(0, 10))}` : 'Aún no tienes respaldo')),
     h('div', { class: 'menu' },
@@ -582,7 +682,7 @@ VIEWS.accounts = () => {
       right = h('span', { class: 'num' }, m$(ii.value, a.id));
     } else {
       sub = a.currency === 'USD' && usdRate(st) ? `≈ ${money(balToPEN(st, a, bal[a.id]))}` : null;
-      right = h('span', { class: bal[a.id] < 0 ? 'neg num' : 'num' }, m$(bal[a.id], a.id));
+      right = h('span', { class: bal[a.id] < 0 ? 'neg num' : 'num' }, money(bal[a.id], { cur: curOf(a.id) }));
     }
     return colorize(h('button', { type: 'button', class: 'menu-i', onclick: () => go(a.kind === 'invest' ? 'invest' : 'accountEdit', { id: a.id }) },
       tile(accGlyph(a), a.color), h('span', { class: 'mt' }, a.name, Array.isArray(sub) ? sub : sub ? h('small', null, sub) : null), right, chev()), a.color);
@@ -663,9 +763,9 @@ VIEWS.accountEdit = (p) => {
       ui.stack.pop(); if (invest && !a) ui.stack.push({ view: 'invest', params: { id: acc.id } });
       commit(credit ? 'Tarjeta guardada' : 'Guardado');
     }, 'primary block'),
-    a ? btn(used ? 'Archivar' : 'Borrar', () => {
-      if (used) { if (!confirm('Se ocultará de las opciones, pero su historial se queda.')) return; a.archived = true; }
-      else { if (!confirm('¿Borrar?')) return; st.accounts = st.accounts.filter(x => x !== a); }
+    a ? btn(used ? 'Archivar' : 'Borrar', async () => {
+      if (used) { if (!await confirmBox('Se ocultará de las opciones, pero su historial se queda.')) return; a.archived = true; }
+      else { if (!await confirmBox('¿Borrar?')) return; st.accounts = st.accounts.filter(x => x !== a); }
       ui.stack = ui.stack.filter(x => x.params?.id !== a.id); commit();
     }, 'danger block') : null] };
 };
@@ -700,8 +800,8 @@ VIEWS.invest = (p) => {
         (a.holdings ||= []).push({ id: uid(), name: n, invested: iv, value: vv, updatedAt: today() }); commit('Agregado');
       }, 'block')),
     (a.holdings || []).length ? card(h('h2', null, 'Editar o quitar'), (a.holdings || []).map(hd => h('div', { class: 'mini' }, h('span', null, hd.name),
-      h('span', { class: 'sug-b' }, btn('Pusiste', () => { const v = prompt(`¿Cuánto pusiste en total en ${hd.name}?`, centsToInput(hd.invested)); if (v === null) return; const x = parseAmount(v); if (x === null || x < 0) return toast('Monto inválido', 'bad'); hd.invested = x; commit('Guardado'); }, 'small'),
-        btn('Quitar', () => { if (!confirm(`¿Quitar ${hd.name}?`)) return; a.holdings = a.holdings.filter(x => x !== hd); commit('Quitado'); }, 'small danger'))))) : null] };
+      h('span', { class: 'sug-b' }, btn('Pusiste', async () => { const v = await textBox(`¿Cuánto pusiste en total en ${hd.name}?`, centsToInput(hd.invested)); if (v === null) return; const x = parseAmount(v); if (x === null || x < 0) return toast('Monto inválido', 'bad'); hd.invested = x; commit('Guardado'); }, 'small'),
+        btn('Quitar', async () => { if (!await confirmBox(`¿Quitar ${hd.name}?`)) return; a.holdings = a.holdings.filter(x => x !== hd); commit('Quitado'); }, 'small danger'))))) : null] };
 };
 function swatches(get, set) {
   const wrap = h('div', { class: 'swatches' });
@@ -750,8 +850,8 @@ VIEWS.person = (p) => {
       btn('+ Agregar', () => go('debtNew', { person: p.name }), '')) : btn('+ Nueva deuda con ' + p.name, () => go('debtNew', { person: p.name }), 'block'),
     st.plans.some(pl => pl.withKind === 'person' && norm(pl.person) === norm(p.name)) ? card(h('h2', null, 'Cuotas'), st.plans.filter(pl => pl.withKind === 'person' && norm(pl.person) === norm(p.name)).map(planBar)) : null,
     open.length ? card(h('h2', null, 'Pendiente'), open.slice().reverse().map(row),
-      open.length > 1 ? btn('Juntar todo en "Deuda anterior"', () => {
-        if (!confirm(`Todo lo pendiente con ${p.name} quedará en una sola línea "Deuda anterior" de ${money(Math.abs(net))}. No mueve dinero. ¿Continuar?`)) return;
+      open.length > 1 ? btn('Juntar todo en "Deuda anterior"', async () => {
+        if (!await confirmBox(`Todo lo pendiente con ${p.name} quedará en una sola línea "Deuda anterior" de ${money(Math.abs(net))}. No mueve dinero. ¿Continuar?`)) return;
         consolidatePerson(st, p.name, today()); commit('Listo, quedó como Deuda anterior');
       }, 'link block') : null) : null,
     done.length ? card(h('h2', null, 'Historial'), done.map(row)) : null] };
@@ -801,8 +901,8 @@ VIEWS.debtPay = (p) => {
         (d.payments ||= []).push({ date: date.value, amount: a, txnId: t.id });
         ui.stack.pop(); commit(a === o ? 'Saldado' : 'Pago parcial registrado');
       }, 'primary block')),
-    btn('Perdonar lo pendiente', () => { if (!confirm(`¿Dar por saldado sin registrar dinero? (${money(o)})`)) return; (d.payments ||= []).push({ date: today(), amount: o, forgiven: true }); ui.stack.pop(); commit('Marcado como saldado'); }, 'link block'),
-    btn('Borrar esta deuda', () => { if (!confirm('¿Borrar este registro? Los pagos ya registrados en tus cuentas se quedan.')) return; st.debts = st.debts.filter(x => x !== d); ui.stack.pop(); commit('Borrado'); }, 'danger block')] };
+    btn('Perdonar lo pendiente', async () => { if (!await confirmBox(`¿Dar por saldado sin registrar dinero? (${money(o)})`)) return; (d.payments ||= []).push({ date: today(), amount: o, forgiven: true }); ui.stack.pop(); commit('Marcado como saldado'); }, 'link block'),
+    btn('Borrar esta deuda', async () => { if (!await confirmBox('¿Borrar este registro? Los pagos ya registrados en tus cuentas se quedan.')) return; st.debts = st.debts.filter(x => x !== d); ui.stack.pop(); commit('Borrado'); }, 'danger block')] };
 };
 VIEWS.debtNew = (p) => {
   const F = p._f ||= { dir: 'owed_to_me', moved: false, catId: '', acc: (penAccs().find(a => a.id === lastAccount()) || penAccs()[0])?.id };
@@ -855,9 +955,9 @@ VIEWS.splitwise = (p) => {
       others.length === 1 ? h('p', null, myBal > 0 ? `${others[0]} te debe ${money(myBal)}.` : myBal < 0 ? `Le debes ${money(-myBal)} a ${others[0]}.` : `Están a mano con ${others[0]}.`)
         : [h('p', null, `Es un grupo de ${r.people.length}. Tu saldo en el grupo: ${myBal >= 0 ? 'te deben' : 'debes'} ${money(Math.abs(myBal))}. Splitwise no dice exactamente quién, así que se guarda con el nombre del grupo.`), field('Nombre', groupName)],
       foreign.length ? h('p', { class: 'warn-t small' }, `Ojo: hay montos en ${foreign.join(', ')}; se registrarán como soles.`) : null,
-      myBal !== 0 ? btn('Registrar este saldo', () => {
+      myBal !== 0 ? btn('Registrar este saldo', async () => {
         const person = others.length === 1 ? others[0] : groupName.value.trim(); if (!person) return toast('Ponle un nombre', 'bad');
-        if (openDebtsOf(st, person).some(d => d.note === 'Saldo de Splitwise') && !confirm(`Ya hay un "Saldo de Splitwise" con ${person}. ¿Agregar otro?`)) return;
+        if (openDebtsOf(st, person).some(d => d.note === 'Saldo de Splitwise') && !await confirmBox(`Ya hay un "Saldo de Splitwise" con ${person}. ¿Agregar otro?`)) return;
         const known = knownPeople(st).find(x => norm(x) === norm(person));
         st.debts.push({ id: uid(), person: known || person, direction: myBal > 0 ? 'owed_to_me' : 'i_owe', amount: Math.abs(myBal), date: r.last || today(), note: 'Saldo de Splitwise', payments: [], createdAt: new Date().toISOString() });
         delete p._r; ui.stack.pop(); commit('Saldo de Splitwise registrado');
@@ -951,7 +1051,7 @@ VIEWS.plan = (p) => {
       next ? btn(`${pl.dir === 'receive' ? 'Me pagó' : 'Pagué'} la cuota ${next.i + 1}`, () => go('planPay', { id: pl.id, i: next.i }), 'primary block') : null),
     card(h('h2', null, 'Cuotas'), cs.map(c => h('div', { class: 'mini' }, h('span', null, `${c.i + 1}. ${shortDate(c.date)}`),
       h('span', { class: c.paid ? 'pos' : c.date < today() ? 'neg' : 'muted' }, `${money(c.amount, { cur: planCur(pl) })} ${c.paid ? '✔' : c.date < today() ? '· vencida' : ''}`)))),
-    btn('Borrar', () => { if (!confirm('¿Borrar estas cuotas? Los pagos ya registrados se quedan en tus movimientos.')) return; st.plans = st.plans.filter(x => x !== pl); ui.stack.pop(); commit('Borrado'); }, 'danger block')] };
+    btn('Borrar', async () => { if (!await confirmBox('¿Borrar estas cuotas? Los pagos ya registrados se quedan en tus movimientos.')) return; st.plans = st.plans.filter(x => x !== pl); ui.stack.pop(); commit('Borrado'); }, 'danger block')] };
 };
 VIEWS.planPay = (p) => {
   const pl = byId(st.plans, p.id); if (!pl) { setTimeout(back); return { title: '', body: [] }; }
@@ -1001,7 +1101,7 @@ VIEWS.goalEdit = (p) => {
       else { const ng = { id: uid(), ...data, entries: [] }; for (const k of Object.keys(ng)) if (ng[k] === undefined) delete ng[k]; st.goals.push(ng); }
       ui.stack.pop(); commit('Meta guardada');
     }, 'primary block'),
-    g ? btn('Borrar meta', () => { if (!confirm('¿Borrar esta meta? Tu dinero y tus movimientos no cambian.')) return; st.goals = st.goals.filter(x => x !== g); ui.stack.splice(-2); commit('Meta borrada'); }, 'danger block') : null] };
+    g ? btn('Borrar meta', async () => { if (!await confirmBox('¿Borrar esta meta? Tu dinero y tus movimientos no cambian.')) return; st.goals = st.goals.filter(x => x !== g); ui.stack.splice(-2); commit('Meta borrada'); }, 'danger block') : null] };
 };
 VIEWS.goal = (p) => {
   const g = byId(st.goals, p.id); if (!g) { setTimeout(back); return { title: '', body: [] }; }
@@ -1072,7 +1172,7 @@ VIEWS.recurringEdit = (p) => {
       if (r) Object.assign(r, data); else st.recurring.push({ id: uid(), ...data, startMonth: monthKey(today()), done: [], skipped: [] });
       ui.stack.pop(); commit('Guardado');
     }, 'primary block'),
-    r ? btn('Borrar', () => { if (!confirm('¿Borrar este gasto fijo? Tu historial no cambia.')) return; st.recurring = st.recurring.filter(x => x !== r); ui.stack.pop(); commit('Borrado'); }, 'danger block') : null] };
+    r ? btn('Borrar', async () => { if (!await confirmBox('¿Borrar este gasto fijo? Tu historial no cambia.')) return; st.recurring = st.recurring.filter(x => x !== r); ui.stack.pop(); commit('Borrado'); }, 'danger block') : null] };
 };
 
 // ================= Categorías =================
@@ -1106,9 +1206,9 @@ VIEWS.categoryEdit = (p) => {
     }, 'primary block'),
     c && used && others.length ? card(h('h2', null, 'Unir con otra'), h('p', { class: 'muted small' }, `Pasa todos los movimientos de ${c.name} a otra categoría y archiva esta.`),
       select([['', 'Elige categoría'], ...others.map(x => [x.id, x.name])], '', v => { mergeInto = v; }),
-      btn('Unir', () => {
+      btn('Unir', async () => {
         const to = byId(st.categories, mergeInto); if (!to) return;
-        if (!confirm(`¿Pasar todos los movimientos de ${c.name} a ${to.name}?`)) return;
+        if (!await confirmBox(`¿Pasar todos los movimientos de ${c.name} a ${to.name}?`)) return;
         for (const t of st.txns) if (t.categoryId === c.id) t.categoryId = to.id;
         for (const r of st.recurring) if (r.categoryId === c.id) r.categoryId = to.id;
         for (const d of st.debts) if (d.categoryId === c.id) d.categoryId = to.id;
@@ -1116,10 +1216,10 @@ VIEWS.categoryEdit = (p) => {
         st.categories = st.categories.filter(x => x !== c);
         ui.stack.pop(); commit(`Unida con ${to.name}`);
       }, 'block')) : null,
-    c ? btn(c.archived ? 'Volver a usar' : used ? 'Archivar' : 'Borrar', () => {
+    c ? btn(c.archived ? 'Volver a usar' : used ? 'Archivar' : 'Borrar', async () => {
       if (c.archived) delete c.archived;
       else if (used) c.archived = true;
-      else { if (!confirm('¿Borrar categoría?')) return; st.categories = st.categories.filter(x => x !== c); delete st.budgets[c.id]; }
+      else { if (!await confirmBox('¿Borrar categoría?')) return; st.categories = st.categories.filter(x => x !== c); delete st.budgets[c.id]; }
       ui.stack.pop(); commit();
     }, c.archived ? 'block' : 'danger block') : null] };
 };
@@ -1128,8 +1228,8 @@ VIEWS.categoryEdit = (p) => {
 function undoBox() {
   const lb = st.settings.lastBatch; if (!lb) return null;
   const n = st.txns.filter(t => t.batch === lb.id).length; if (!n) return null;
-  return h('div', { class: 'note' }, `Última carga: ${n} movimientos (${lb.label}). `, btn('Deshacer', () => {
-    if (!confirm(`¿Quitar los ${n} movimientos de esa carga?`)) return;
+  return h('div', { class: 'note' }, `Última carga: ${n} movimientos (${lb.label}). `, btn('Deshacer', async () => {
+    if (!await confirmBox(`¿Quitar los ${n} movimientos de esa carga?`)) return;
     const ids = new Set(st.txns.filter(t => t.batch === lb.id).map(t => t.id));
     st.txns = st.txns.filter(t => !ids.has(t.id)); st.debts = st.debts.filter(d => !ids.has(d.txnId));
     delete st.settings.lastBatch; commit('Carga deshecha');
@@ -1178,17 +1278,77 @@ const FORMAT_HELP = [
   'Para dividir un gasto, agrega al final: | dividir: Ana 30, Luis 30',
   'o en partes iguales contigo: | dividir: Ana, Luis',
   'La fecha puede ser 2026-12-20, hoy o ayer.'];
+// ================= Pídele a Claude (solo dentro de tu cuenta de Claude) =================
+function financeSummary() {
+  const mk = monthKey(today()); const months = [0, 1, 2, 3, 4, 5].map(i => shiftMonth(mk, -i));
+  const bal = accountBalances(st); const L = [];
+  L.push(`Hoy: ${today()}. Montos en soles (S/) salvo que diga US$.`);
+  L.push('Cuentas: ' + activeAccs().map(a => a.kind === 'credit' ? `${a.name} (tarjeta, debe ${money(Math.max(0, -bal[a.id]), { cur: curOf(a.id) })})` : `${a.name}: ${money(bal[a.id], { cur: curOf(a.id) })}`).join('; '));
+  for (const m of months) {
+    const t = monthTotals(st, m); const byCat = {};
+    for (const x of st.txns) if (x.type === 'expense' && monthKey(x.date) === m) byCat[x.categoryId] = (byCat[x.categoryId] || 0) + toPEN(st, x, countedAmount(x));
+    const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${byId(st.categories, id)?.name || 'Sin categoría'} ${money(v)}`).join(', ');
+    L.push(`${monthName(m)}: gastos ${money(t.exp)}, ingresos ${money(t.inc)}. Por categoría: ${top || 'nada'}.`);
+  }
+  const b = budgetStatus(st, mk); if (b.length) L.push('Presupuestos de este mes: ' + b.map(x => `${x.cat.name} ${money(x.spent)} de ${money(x.limit)}`).join('; '));
+  const pp = peopleBalances(st); if (pp.length) L.push('Deudas con personas: ' + pp.map(x => `${x.person}: ${x.owedToMe ? 'me debe ' + money(x.owedToMe) : ''}${x.iOwe ? ' le debo ' + money(x.iOwe) : ''}`).join('; '));
+  const g = (st.goals || []).map(x => ({ x, ...goalInfo(st, x) })); if (g.length) L.push('Metas: ' + g.map(o => `${o.x.name}: ${money(o.saved)} de ${money(o.x.target)}`).join('; '));
+  const pl = st.plans.filter(x => planPaidCount(x) < x.n); if (pl.length) L.push('Cuotas en curso: ' + pl.map(x => `${planLabel(x)}: faltan ${money(planRemaining(x), { cur: planCur(x) })}`).join('; '));
+  return L.join('\n');
+}
+VIEWS.ask = (p) => {
+  const ta = h('textarea', { rows: 4, class: 'ask-in', placeholder: 'Ej: gasté 20 en taxi con Yape y 35 en el almuerzo', spellcheck: 'true' });
+  ta.value = p._text || ''; ta.addEventListener('input', () => { p._text = ta.value; });
+  const out = h('div', { class: 'ask-out' + (p._ans ? '' : ' hidden') }, p._ans || '');
+  const err = h('p', { class: 'err' }, p._err || '');
+  const busy = on => { regB.disabled = askB.disabled = on; };
+  const getSample = async () => { const smp = await globalThis.claude.use('sample'); if (!smp) { err.textContent = 'Claude no está disponible en esta vista.'; } return smp; };
+  const regB = btn('Registrar', async () => {
+    const text = ta.value.trim(); if (!text) return; err.textContent = p._err = ''; busy(true); regB.textContent = 'Entendiendo…';
+    try {
+      const smp = await getSample(); if (!smp) return;
+      const defAcc = penAccs()[0]?.name || activeAccs()[0]?.name || 'Efectivo';
+      const prompt = ['Eres el asistente de la app de gastos de una persona en Lima, Perú. Convierte lo que dice en movimientos, uno por línea, con este formato exacto:',
+        ...FORMAT_HELP, `Hoy es ${today()}. Montos con punto decimal y sin símbolo.`,
+        `Categorías de gasto (usa solo estas): ${activeCats('expense').map(c => c.name).join(', ')}.`,
+        `Categorías de ingreso: ${activeCats('income').map(c => c.name).join(', ')}.`,
+        `Cuentas: ${moneyAccs().map(a => a.name).join(', ')}. Si no dice la cuenta, usa ${defAcc}.`,
+        'Si algo no está claro (monto o categoría), no lo inventes: déjalo fuera y explícalo en "nota".',
+        'Responde solo con JSON: {"lineas": ["..."], "nota": "frase corta o vacío"}.', '', 'Lo que dijo:', text].join('\n');
+      const r = await smp.json(prompt, { modelTier: 'default' });
+      const lines = (Array.isArray(r?.lineas) ? r.lineas : []).map(x => String(x)).filter(Boolean).join('\n');
+      if (!lines) { err.textContent = p._err = String(r?.nota || 'No entendí ningún movimiento. Prueba con monto y en qué fue.'); return; }
+      p._text = ''; go('paste', { _text: lines, _parsed: parsePaste(st, lines), _note: r?.nota ? String(r.nota) : '' });
+    } catch (e) { err.textContent = p._err = e?.code === 'rate_limited' ? 'Claude está ocupado. Intenta en un momento.' : 'No pude hablar con Claude ahora.'; }
+    finally { busy(false); regB.textContent = 'Registrar'; }
+  }, 'primary');
+  const askB = btn('Preguntar', async () => {
+    const text = ta.value.trim(); if (!text) return; err.textContent = p._err = ''; busy(true); out.classList.remove('hidden'); out.textContent = 'Pensando…';
+    try {
+      const smp = await getSample(); if (!smp) return;
+      const prompt = ['Eres un asesor de finanzas personales cercano y claro. Responde en español de Perú, en texto simple sin Markdown, en pocas frases y con números concretos.',
+        'Estos son los datos de la persona (de su app de gastos):', financeSummary(), '', 'Su pregunta:', text].join('\n');
+      const r = await smp(prompt, { modelTier: 'default', onText: ({ text: t }) => { out.textContent = t; } });
+      out.textContent = p._ans = r.text || '';
+    } catch (e) { out.textContent = ''; out.classList.add('hidden'); err.textContent = p._err = e?.code === 'rate_limited' ? 'Claude está ocupado. Intenta en un momento.' : 'No pude hablar con Claude ahora.'; }
+    finally { busy(false); }
+  });
+  return { title: 'Pídele a Claude', body: [
+    h('p', { class: 'muted' }, 'Escribe como le hablarías: "ayer pagué 45 de luz con BCP", o pregunta "¿en qué gasté más este mes?". Antes de guardar, revisas lo que entendió.'),
+    ta, h('div', { class: 'row gap' }, askB, regB), err, out,
+    h('p', { class: 'muted small' }, 'También puedes decírselo a Claude en el chat: lo registra directo en esta app.')] };
+};
 VIEWS.paste = (p) => {
   const ta = h('textarea', { rows: 7, placeholder: '2026-12-20 | gasto | 15.50 | Restaurante | Efectivo | Menú', spellcheck: 'false', autocapitalize: 'off' });
   ta.value = p._text || '';
   ta.addEventListener('input', () => { p._text = ta.value; });
   const parsed = p._parsed;
   const body = [
-    h('p', { class: 'muted' }, 'Cuéntale a Claude tus gastos en el chat, copia el texto que te da y pégalo aquí. Revisas antes de guardar.'),
+    p._note ? h('div', { class: 'note' }, 'Claude: ' + p._note) : h('p', { class: 'muted' }, CLOUD ? 'Pega aquí varias líneas en el formato de abajo. Revisas antes de guardar.' : 'Cuéntale a Claude tus gastos en el chat, copia el texto que te da y pégalo aquí. Revisas antes de guardar.'),
     undoBox(),
     ta,
     h('div', { class: 'row gap' },
-      btn('Pegar', async () => { try { const t = await navigator.clipboard.readText(); ta.value = p._text = t; p._parsed = parsePaste(st, t); render(); } catch { toast('Mantén presionado el cuadro y elige Pegar', 'bad'); } }, ''),
+      CLOUD ? null : btn('Pegar', async () => { try { const t = await navigator.clipboard.readText(); ta.value = p._text = t; p._parsed = parsePaste(st, t); render(); } catch { toast('Mantén presionado el cuadro y elige Pegar', 'bad'); } }, ''),
       btn('Revisar', () => { p._text = ta.value; p._parsed = parsePaste(st, ta.value); render(); }, 'primary'))];
   if (parsed) {
     const ok = parsed.items.filter(i => i.ok);
@@ -1206,11 +1366,31 @@ VIEWS.paste = (p) => {
   }
   body.push(h('details', { class: 'help' }, h('summary', null, 'Formato'), FORMAT_HELP.map(l => h('p', { class: 'mono small' }, l)),
     h('p', { class: 'small muted' }, 'Tus categorías: ' + activeCats('expense').map(c => c.name).join(', ') + '. Ingresos: ' + activeCats('income').map(c => c.name).join(', ') + '. Cuentas: ' + activeAccs().map(a => a.name).join(', ') + '.')));
-  return { title: 'Pegar desde Claude', body };
+  return { title: CLOUD ? (p._note !== undefined || parsed ? 'Revisa y guarda' : 'Pegar movimientos') : 'Pegar desde Claude', body };
 };
 
 // ================= Respaldo =================
+function exportJson() {
+  const { lock, ...data } = st;
+  return JSON.stringify({ formato: 'mis-gastos', version: 1, exportado: new Date().toISOString(), esquema: 'Ver DATOS.md en el repositorio mis-gastos', datos: data }, null, 1);
+}
 VIEWS.backup = (p) => {
+  if (CLOUD) return { title: 'Respaldo y exportar', body: [
+    card(h('h2', null, 'Tus datos están en tu cuenta de Claude'), h('p', { class: 'muted small' }, 'Se guardan solos en cada cambio. Si un día quieres llevarlos a otra app o a otra IA, exporta todo: son archivos abiertos (JSON y CSV) que cualquier programa puede leer.'),
+      btn('Exportar todo (JSON)', async () => { if (await downloadFile(`mis-gastos-${today()}.json`, exportJson(), 'application/json')) { st.settings.lastBackupAt = new Date().toISOString(); commit('Exportado'); } }, 'primary block'),
+      btn('Exportar movimientos (CSV)', () => downloadFile(`mis-gastos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block'),
+      h('p', { class: 'muted small' }, 'Estos archivos no están cifrados: guárdalos en un lugar tuyo.')),
+    card(h('h2', null, 'Traer datos de la app del iPhone'), h('p', { class: 'muted small' }, 'Abre el respaldo cifrado que hiciste en la app anterior (Más → Respaldo) con su contraseña. Reemplaza lo que hay aquí.'),
+      btn('Restaurar un respaldo', () => go('restore'), 'block'),
+      h('p', { class: 'muted small' }, 'También puedes importar el CSV de Monefy o el CSV que exporta esta app desde Más → Importar; los repetidos se saltan solos.')),
+    card(h('h2', null, 'Respaldo cifrado (opcional)'), h('p', { class: 'muted small' }, 'Un archivo protegido con contraseña, por si quieres una copia fuera de Claude.'),
+      ...(() => {
+        const q1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Contraseña del respaldo' }), q2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repítela' }); const e2 = h('p', { class: 'err' });
+        if (p._backup) return [btn('Guardar archivo de respaldo', async () => { if (await downloadFile(`mis-gastos-respaldo-${today()}.json`, p._backup, 'application/json')) { delete p._backup; st.settings.lastBackupAt = new Date().toISOString(); commit('Respaldo guardado'); } }, 'primary block')];
+        const mk = btn('Crear respaldo cifrado', async () => { e2.textContent = ''; if (q1.value.length < 6) return (e2.textContent = 'Usa al menos 6 caracteres.'); if (q1.value !== q2.value) return (e2.textContent = 'No coinciden.');
+          mk.disabled = true; const { lock, ...data } = st; p._backup = await makeBackup(q1.value, data); q1.value = q2.value = ''; render(); }, 'block');
+        return [q1, q2, e2, mk];
+      })())] };
   const p1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Contraseña del respaldo' });
   const p2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repítela' });
   const err = h('p', { class: 'err' });
@@ -1251,15 +1431,45 @@ VIEWS.restore = (p) => {
     }, 'primary block')] : null,
     p._open ? card(h('h2', null, 'Contenido'), h('p', null, `Creado el ${shortDate(p._open.createdAt.slice(0, 10))}: ${p._open.state.txns?.length || 0} movimientos, ${p._open.state.accounts?.length || 0} cuentas.`),
       h('p', { class: 'warn-t' }, `Se reemplazarán tus ${st.txns.length} movimientos actuales.`),
-      btn('Reemplazar con este respaldo', () => {
-        if (!confirm('¿Reemplazar todos tus datos actuales?')) return;
+      btn('Reemplazar con este respaldo', async () => {
+        if (!await confirmBox('¿Reemplazar todos tus datos actuales?')) return;
         const s2 = p._open.state; if (!s2 || !Array.isArray(s2.txns) || !Array.isArray(s2.accounts)) { toast('Respaldo inválido', 'bad'); return; }
-        st = upgrade(s2); ui.stack = []; ui.tab = 'home'; commit('Respaldo restaurado');
+        const keepLock = st.lock; st = upgrade(s2); if (CLOUD) st.lock = keepLock; ui.stack = []; ui.tab = 'home'; commit(CLOUD ? 'Respaldo restaurado: guardando en tu cuenta…' : 'Respaldo restaurado');
       }, 'danger block')) : null] };
 };
 
 // ================= Seguridad =================
 VIEWS.security = () => {
+  if (CLOUD) {
+    const o = pinInput('digits', { placeholder: 'PIN actual' }), n1 = pinInput('digits', { placeholder: 'Nuevo' }), n2 = pinInput('digits', { placeholder: 'Repite el nuevo' });
+    const err = h('p', { class: 'err' }); const conf = h('input', { type: 'text', placeholder: 'Escribe BORRAR', autocapitalize: 'characters' });
+    const ch = btn('Cambiar PIN', async () => {
+      err.textContent = '';
+      if (!validPin(n1.value, 'digits')) return (err.textContent = 'Usa entre 6 y 12 dígitos.');
+      if (n1.value !== n2.value) return (err.textContent = 'No coinciden.');
+      ch.disabled = true;
+      if (!(await checkLock(o.value, st.lock))) { err.textContent = 'El PIN actual no es correcto.'; ch.disabled = false; return; }
+      st.lock = await makeLock(n1.value, 'digits'); o.value = n1.value = n2.value = ''; commit('PIN cambiado');
+    }, 'primary block');
+    return { title: 'Seguridad', body: [
+      card(h('h2', null, 'Bloqueo automático'),
+        field('Si no la usas por', select([[1, '1 minuto'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos']], st.settings.lockMinutes, v => { st.settings.lockMinutes = +v; resetIdle(); commit('Guardado'); })),
+        field('Si sales de la app por', select([[0, 'Bloquear al instante'], [30, '30 segundos'], [60, '1 minuto'], [300, '5 minutos']], st.settings.lockOnHideSeconds ?? 60, v => { st.settings.lockOnHideSeconds = +v; commit('Guardado'); })),
+        btn('Bloquear ahora', () => lock(), 'block')),
+      card(h('h2', null, 'Cambiar PIN'), o, n1, n2, err, ch),
+      card(h('h2', null, 'Cómo se protegen tus datos'), h('ul', { class: 'facts small' },
+        h('li', null, 'Viven en la base de datos de esta app, dentro de tu cuenta de Claude, en un espacio privado: solo tú (y Claude cuando trabaja para ti) puede leerlo.'),
+        h('li', null, 'El PIN protege la entrada en cada dispositivo, pero no cifra los datos: así Claude puede leerlos para registrar y analizar contigo.'),
+        h('li', null, 'Nunca guardes números de tarjeta, de cuenta ni claves: la app solo usa nombres y saldos.'),
+        h('li', null, 'Tras 5 PIN incorrectos, hay que esperar cada vez más.'),
+        h('li', null, 'Puedes exportar todo en JSON o CSV cuando quieras (Más → Respaldo y exportar).'))),
+      card(h('h2', { class: 'neg' }, 'Borrar todos tus datos'), h('p', { class: 'muted small' }, 'Elimina todos tus movimientos, cuentas y ajustes de tu cuenta de Claude. No se puede deshacer: exporta antes si los quieres guardar.'),
+        conf, btn('Borrar todo', async () => {
+          if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
+          if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
+          await cloud.wipe(); st = null; cloudWelcome();
+        }, 'danger block'))] };
+  }
   const kind = meta.pinKind || 'digits';
   const o = pinInput(kind, { placeholder: 'PIN actual' }); let nk = kind;
   const n1 = pinInput(kind, { placeholder: 'Nuevo' }), n2 = pinInput(kind, { placeholder: 'Repite el nuevo' });
@@ -1298,12 +1508,15 @@ VIEWS.security = () => {
     card(h('h2', { class: 'neg' }, 'Borrar todo de este teléfono'), h('p', { class: 'muted small' }, 'Elimina la bóveda y todos tus movimientos. No se puede deshacer; si no tienes respaldo, se pierden para siempre.'),
       conf, btn('Borrar todo', async () => {
         if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
-        if (!confirm('Última confirmación: ¿borrar todos tus datos?')) return;
+        if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
         await saveChain; await db.wipe(); st = null; dek = null; meta = null; renderWelcome();
       }, 'danger block'))] };
 };
 
-VIEWS.about = () => ({ title: 'Cómo funciona', body: [card(
+VIEWS.about = () => CLOUD ? { title: 'Cómo funciona', body: [card(
+  h('h2', null, 'Tus datos'), h('p', null, 'Viven en la base de datos de esta app, dentro de tu cuenta de Claude, en un espacio privado tuyo. Se guardan solos en cada cambio y los ves igual en el teléfono o en la computadora.'),
+  h('h2', null, 'Claude'), h('p', null, 'En el chat puedes decirle a Claude "gasté 20 en taxi con Yape" y lo registra aquí. También puede leer tus números para analizarlos y armar metas contigo. Dentro de la app, "Pídele a Claude" hace lo mismo.'),
+  h('h2', null, 'Llevártelos a otro lado'), h('p', null, 'En Más → Respaldo y exportar bajas todo en JSON y CSV, archivos abiertos que cualquier programa o IA puede leer.'))] } : ({ title: 'Cómo funciona', body: [card(
   h('h2', null, 'Tus datos'), h('p', null, 'Viven solo en este iPhone, dentro de esta app, cifrados con tu PIN. No hay cuenta, servidor ni internet de por medio: la app funciona sin conexión.'),
   h('h2', null, 'Respaldos'), h('p', null, 'Si borras la app del inicio, limpias los datos de Safari o pierdes el teléfono, tus datos se van con él. Haz un respaldo cifrado cada cierto tiempo y guárdalo en Archivos o iCloud Drive.'),
   h('h2', null, 'Claude'), h('p', null, 'Claude no puede ver ni escribir en esta app. Te ayuda generando texto que tú pegas en "Pegar desde Claude", y siempre revisas antes de guardar.'),
