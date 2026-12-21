@@ -188,3 +188,8 @@ pre.msg { white-space: pre-wrap; word-break: break-word; background: var(--chip)
 a.btn { text-decoration: none; text-align: center; display: inline-block; }
 .btn.wa { background: #1fa855; border-color: #1fa855; }
 .block-s { display: block; font-size: 13px; margin-top: 2px; }
+.rowbtn.col { flex-direction: column; align-items: stretch; display: flex; padding: 4px 0; }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tbl th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 4px 0; }
+.tbl td { padding: 6px 0; border-top: 1px solid var(--line); text-transform: none; }
+.tbl td:first-child { text-transform: capitalize; } .tbl td:not(:first-child), .tbl th:not(:first-child) { text-align: right; }
