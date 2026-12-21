@@ -7,7 +7,7 @@ import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, 
 import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.6.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: monthKey(today()), cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };
@@ -230,65 +230,56 @@ function colorize(el, color) { el.style.setProperty('--c', color); return el; }
 VIEWS.home = () => {
   const mk = monthKey(today());
   const bal = accountBalances(st);
-  const total = activeAccs().filter(a => !a.kind).reduce((s, a) => s + balToPEN(st, a, bal[a.id]), 0);
+  const cash = activeAccs().filter(a => !a.kind);
+  const total = cash.reduce((s, a) => s + balToPEN(st, a, bal[a.id]), 0);
   const invested = activeAccs().filter(a => a.kind === 'invest').reduce((s, a) => s + balToPEN(st, a, bal[a.id]), 0);
   const cardDebt = activeAccs().filter(a => a.kind === 'credit').reduce((s, a) => s + balToPEN(st, a, Math.max(0, -bal[a.id])), 0);
-  const hasUsd = activeAccs().some(a => a.currency === 'USD');
-  const cards = creditAlerts(st);
   const mt = monthTotals(st, mk);
-  const due = recurringDue(st);
-  const budgets = budgetStatus(st, mk).filter(b => b.level !== 'ok');
   const people = peopleBalances(st); const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
   const lastB = st.settings.lastBackupAt ? (Date.now() - new Date(st.settings.lastBackupAt)) / 864e5 : Infinity;
-  const recent = sortTxns([...st.txns]).slice(0, 6);
   const body = [];
-  if (!isStandalone()) body.push(h('div', { class: 'note warn' }, 'Para usarla como app: en Safari toca Compartir → "Agregar a pantalla de inicio". Ojo: los datos de Safari y los de la app del ícono son separados.'));
-  if (!st.txns.length) body.push(card(h('h2', null, 'Empieza aquí'),
-    h('p', { class: 'muted' }, 'Trae tu historial de Monefy o registra tu primer gasto con el botón +.'),
-    btn('Importar desde Monefy', () => go('import'), 'primary block')));
-  if (st.txns.length && lastB > (st.settings.backupEveryDays || 7)) body.push(h('div', { class: 'note warn' }, st.settings.lastBackupAt ? `Tu último respaldo fue hace ${Math.floor(lastB)} días. ` : 'Aún no tienes un respaldo. Si pierdes el teléfono, pierdes tus datos. ',
-    btn('Hacer respaldo', () => go('backup'), 'small')));
-  for (const c of cards) body.push(h('div', { class: 'note ' + (c.daysLeft <= 2 ? 'warn' : '') },
-    h('strong', null, c.daysLeft < 0 ? `${c.acc.name} venció el ${shortDate(c.due)}. ` : c.daysLeft === 0 ? `${c.acc.name} vence hoy. ` : `${c.acc.name} vence en ${c.daysLeft} día${c.daysLeft === 1 ? '' : 's'} (${shortDate(c.due)}). `),
-    `Pago del estado de cuenta: ${m$(c.statement, c.acc.id)}. `,
-    btn('Registrar pago', () => go('edit', { payCard: c.acc.id, amount: c.statement }), 'small')));
-  if (st.txns.length && !st.settings.balancesSet && activeAccs().some(a => !a.kind && bal[a.id] < 0)) body.push(h('div', { class: 'note' },
-    'Tu historial solo tiene gastos, así que el saldo sale negativo. Dime cuánto tienes hoy en cada cuenta y lo ajusto. ', btn('Ajustar saldos', () => go('accounts'), 'small')));
+  if (!isStandalone()) body.push(h('div', { class: 'note warn small' }, 'Instálala: en Safari toca Compartir → "Agregar a pantalla de inicio".'));
+  if (!st.txns.length) {
+    body.push(card(h('h2', null, 'Empieza aquí'),
+      h('p', { class: 'muted' }, 'Trae tu historial de Monefy o registra tu primer gasto con el botón +.'),
+      btn('Importar desde Monefy', () => go('import'), 'primary block')));
+    return { title: 'Mis Gastos', body, action: h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Bloquear', onclick: () => lock() }, icon('lock', 1.9)) };
+  }
+  // 1) Una cifra grande: lo que tienes disponible
   const net = total + invested - cardDebt;
-  body.push(card(h('div', { class: 'kpi-row' },
-    h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'En tus cuentas'), h('strong', { class: total < 0 ? 'neg' : '' }, money(total))),
-    h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, `Gastado en ${monthName(mk).split(' ')[0]}`), h('strong', null, money(mt.exp)))),
-    h('div', { class: 'kpi-row sm' },
-      h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Ingresos del mes'), h('span', { class: 'pos' }, money(mt.inc))),
-      h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Te sobra este mes'), h('span', { class: mt.inc - mt.exp < 0 ? 'neg' : 'pos' }, signedMoney(mt.inc - mt.exp)))),
-    cardDebt || invested ? h('div', { class: 'kpi-row sm' },
-      cardDebt ? h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes en tarjetas'), h('span', { class: 'neg' }, money(cardDebt))) : null,
-      invested ? h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Inversiones'), h('span', null, money(invested))) : null,
-      h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Patrimonio'), h('strong', { class: 'num' }, money(net)))) : null,
-    hasUsd ? h('p', { class: 'muted small' }, usdRate(st) ? `Dólares convertidos a S/ ${usdRate(st)}.` : 'Pon el tipo de cambio en Más → Cuentas para sumar tus dólares.') : null,
-    h('div', { class: 'acc-chips' }, activeAccs().map(a => h('button', { type: 'button', class: 'chip', onclick: () => go(a.kind === 'invest' ? 'invest' : 'accountEdit', { id: a.id }) },
-      a.kind === 'credit' ? `${a.name}: debes ${m$(Math.max(0, -bal[a.id]), a.id)}` : `${a.name}: ${m$(bal[a.id], a.id)}`)))));
-  if (due.length) body.push(card(h('h2', null, 'Gastos fijos por confirmar'),
-    h('p', { class: 'muted small' }, 'No se registran solos. Confirma el monto real o sáltalo este mes.'),
-    due.map(d => h('div', { class: 'sug' },
-      h('div', null, h('strong', null, d.r.name), h('div', { class: 'muted small' }, `${shortDate(d.date)} · aprox. ${m$(d.r.amount, d.r.accountId)}`)),
-      h('div', { class: 'sug-b' },
-        btn('Registrar', () => go('edit', { recurring: d.r.id, month: d.month, date: d.date }), 'small primary'),
-        btn('Este mes no', () => { (d.r.skipped ||= []).push(d.month); commit('Omitido este mes'); }, 'small'))))));
-  const cdue = cuotasDue(st);
-  if (cdue.length) body.push(card(h('h2', null, 'Cuotas de este mes'),
-    cdue.map(c => h('div', { class: 'sug' },
-      h('div', null, h('strong', null, planLabel(c.pl)), h('div', { class: 'muted small' }, `Cuota ${c.i + 1} de ${c.pl.n} · ${shortDate(c.date)} · ${money(c.amount, { cur: planCur(c.pl) })}`)),
-      h('div', { class: 'sug-b' }, btn(c.pl.dir === 'receive' ? 'Me pagó' : 'Pagada', () => go('planPay', { id: c.pl.id, i: c.i }), 'small primary'))))));
-  if (st.txns.length && !mt.inc && Number(today().slice(8)) >= 5) body.push(h('div', { class: 'note' }, 'Aún no registras ingresos este mes. Con ellos ves si te sobra o te falta. ',
-    btn('Registrar ingreso', () => go('edit', { type: 'income' }), 'small')));
-  if (budgets.length) body.push(card(h('h2', null, 'Presupuestos'), budgets.map(budgetBar), btn('Ver todos', () => go('budgets'), 'link')));
-  const goals = (st.goals || []).map(g => ({ g, ...goalInfo(st, g) })).filter(x => !x.done).slice(0, 3);
-  if (goals.length) body.push(card(h('h2', null, 'Metas de ahorro'), goals.map(goalBar), btn('Ver metas', () => go('goals'), 'link')));
-  if (owed || iOwe) body.push(card(h('button', { type: 'button', class: 'rowbtn', onclick: () => go('debts') },
-    h('span', null, h('strong', null, 'Divisiones'), h('div', { class: 'muted small' }, `${people.length} persona${people.length === 1 ? '' : 's'} con saldo pendiente`)),
-    h('span', { class: 'right' }, owed ? h('div', { class: 'pos' }, `Te deben ${money(owed)}`) : null, iOwe ? h('div', { class: 'neg' }, `Debes ${money(iOwe)}`) : null))));
-  if (recent.length) body.push(card(h('h2', null, 'Últimos movimientos'), h('div', { class: 'txlist' }, recent.map(txRow)), btn('Ver todos', () => tab('txns'), 'link')));
+  body.push(h('button', { type: 'button', class: 'hero', onclick: () => go('accounts') },
+    h('span', { class: 'hero-l' }, 'Disponible'),
+    h('span', { class: 'hero-n' + (total < 0 ? ' neg' : '') }, money(total)),
+    cardDebt || invested ? h('span', { class: 'hero-s' }, `Patrimonio ${money(net)}`, chev()) : h('span', { class: 'hero-s' }, `${cash.length} cuenta${cash.length === 1 ? '' : 's'}`, chev())));
+  // 2) El mes en una barra
+  const bar = h('div', { class: 'bar big' + (mt.inc && mt.exp > mt.inc ? ' over' : '') }, h('div', { class: 'fill' }));
+  bar.firstChild.style.width = (mt.inc ? Math.min(100, Math.round(mt.exp / mt.inc * 100)) : (mt.exp ? 100 : 0)) + '%';
+  const left = mt.inc - mt.exp;
+  body.push(card(h('button', { type: 'button', class: 'rowbtn col', onclick: () => tab('reports') },
+    h('div', { class: 'month-h' }, h('span', { class: 'muted' }, `Gastado en ${monthName(mk).split(' ')[0]}`), h('strong', { class: 'num' }, money(mt.exp))),
+    bar,
+    h('div', { class: 'month-f muted small' }, mt.inc
+      ? [h('span', null, `Ingresos ${money(mt.inc)}`), h('span', { class: left < 0 ? 'neg' : 'pos' }, left >= 0 ? `Te sobra ${money(left)}` : `Te pasaste ${money(-left)}`)]
+      : [h('span', null, 'Sin ingresos este mes'), h('span', { class: 'link-t' }, 'Ver reporte')]))));
+  // 3) Solo lo que pide una acción
+  const todo = [];
+  const row = (ic, t, sub, act, onclick) => h(onclick ? 'button' : 'div', { type: onclick ? 'button' : null, class: 'tx todo' + (onclick ? '' : ' static'), onclick },
+    h('span', { class: 'ico' }, ic), h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, t), sub ? h('span', { class: 'tx-s' }, sub) : null), act);
+  const act = (label, fn, primary = true) => h('button', { type: 'button', class: 'btn small' + (primary ? ' primary' : ''), onclick: e => { e.stopPropagation(); fn(); } }, label);
+  for (const c of creditAlerts(st)) todo.push(row('💳', `Pagar ${c.acc.name}`, `${m$(c.statement, c.acc.id)} · ${c.daysLeft < 0 ? 'venció el ' + shortDate(c.due) : c.daysLeft === 0 ? 'vence hoy' : c.daysLeft === 1 ? 'vence mañana' : 'vence en ' + c.daysLeft + ' días'}`,
+    act('Pagar', () => go('edit', { payCard: c.acc.id, amount: c.statement }))));
+  for (const c of cuotasDue(st)) todo.push(row('🗓️', planLabel(c.pl), `Cuota ${c.i + 1}/${c.pl.n} · ${money(c.amount, { cur: planCur(c.pl) })} · ${shortDate(c.date)}`,
+    act(c.pl.dir === 'receive' ? 'Me pagó' : 'Pagada', () => go('planPay', { id: c.pl.id, i: c.i }))));
+  for (const d of recurringDue(st)) todo.push(row('🔁', d.r.name, `Aprox. ${m$(d.r.amount, d.r.accountId)} · ${shortDate(d.date)}`,
+    h('span', { class: 'sug-b' }, act('No', () => { (d.r.skipped ||= []).push(d.month); commit('Omitido este mes'); }, false), act('Registrar', () => go('edit', { recurring: d.r.id, month: d.month, date: d.date })))));
+  for (const b of budgetStatus(st, mk).filter(b => b.level === 'over')) todo.push(row(b.cat.icon, `${b.cat.name}: pasaste el tope`, `${money(b.spent)} de ${money(b.limit)}`, chev(), () => go('budgets')));
+  if (!st.settings.balancesSet && cash.some(a => bal[a.id] < 0)) todo.push(row('⚖️', 'Ajusta tus saldos', 'Pon cuánto tienes hoy en cada cuenta', chev(), () => go('accounts')));
+  if (lastB > (st.settings.backupEveryDays || 7)) todo.push(row('💾', 'Haz un respaldo', st.settings.lastBackupAt ? `El último fue hace ${Math.floor(lastB)} días` : 'Aún no tienes ninguno', chev(), () => go('backup')));
+  if (owed || iOwe) todo.push(row('🤝', owed ? `Te deben ${money(owed)}` : `Debes ${money(iOwe)}`, owed && iOwe ? `Tú debes ${money(iOwe)}` : `${people.length} persona${people.length === 1 ? '' : 's'}`, chev(), () => go('debts')));
+  if (todo.length) body.push(card(h('h2', null, 'Pendientes'), h('div', { class: 'txlist' }, todo)));
+  // 4) Últimos movimientos
+  const recent = sortTxns([...st.txns]).slice(0, 5);
+  body.push(card(h('div', { class: 'card-h' }, h('h2', null, 'Últimos movimientos'), btn('Ver todos', () => tab('txns'), 'link')), h('div', { class: 'txlist' }, recent.map(txRow))));
   return { title: 'Mis Gastos', body, action: h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Bloquear', onclick: () => lock() }, icon('lock', 1.9)) };
 };
 

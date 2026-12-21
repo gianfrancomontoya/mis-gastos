@@ -87,7 +87,20 @@ input.pin { font-size: 24px; letter-spacing: .35em; text-align: center; }
 input.pin::placeholder { letter-spacing: normal; font-size: 16px; }
 
 /* ---------- Inicio ---------- */
-.hero { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.hero { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: 14px 4px 22px; cursor: pointer; }
+.hero-l { font-size: 15px; color: var(--muted); }
+.hero-n { font-size: 40px; font-weight: 750; letter-spacing: -.03em; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+.hero-s { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.month-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.month-h strong { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.month-f { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.link-t { color: var(--accent); }
+.bar.big { height: 10px; }
+.card-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+.card-h h2 { margin: 0; } .card-h .btn.link { padding: 4px 2px; font-size: 15px; }
+.tx.todo.static { cursor: default; }
+.tx.todo .btn.small { flex: none; }
+.note.small { font-size: 14px; padding: 10px 12px; }
 .kpi .lbl, .stats .lbl { display: block; font-size: 13px; color: var(--muted); margin-bottom: 2px; }
 .kpi strong { font-size: 24px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .kpi-row { display: flex; gap: 14px; } .kpi-row > * { flex: 1; min-width: 0; }
