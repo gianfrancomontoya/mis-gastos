@@ -68,10 +68,13 @@ export function balToPEN(st, acc, cents) { return acc.currency === 'USD' ? Math.
 
 export function accountBalances(st) {
   const bal = Object.fromEntries(st.accounts.map(a => [a.id, a.initial || 0]));
+  // Inversiones: su saldo es el valor actual que anotas a mano, no sus movimientos
+  const inv = new Set(st.accounts.filter(a => a.kind === 'invest').map(a => a.id));
   for (const t of st.txns) {
     if (t.type === 'transfer') { if (t.accountId in bal) bal[t.accountId] -= t.amount; if (t.toAccountId in bal) bal[t.toAccountId] += (t.toAmount ?? t.amount); }
     else if (t.accountId in bal) bal[t.accountId] += TYPES[t.type].sign * t.amount;
   }
+  for (const a of st.accounts) if (a.kind === 'invest') bal[a.id] = (a.holdings || []).reduce((x, hd) => x + (hd.value || 0), 0);
   return bal;
 }
 
@@ -241,6 +244,22 @@ export function consolidatePerson(st, person, date) {
 // Una tarjeta es una cuenta con kind 'credit'. Su saldo negativo es lo que debes.
 // Comprar con ella = gasto en esa cuenta. Pagarla desde el banco = transferencia (no es gasto nuevo).
 function clampDay(mk, day) { return `${mk}-${String(Math.min(day, daysInMonth(mk))).padStart(2, '0')}`; }
+function lastClose(acc, ref) {
+  const mk = monthKey(ref); let close = clampDay(mk, acc.closeDay); if (close > ref) close = clampDay(shiftMonth(mk, -1), acc.closeDay); return close;
+}
+// Sumas de movimientos de la tarjeta: hasta el corte, todo, y pagos después del corte
+function cardSums(st, acc, close) {
+  let le = 0, all = 0, paidAfter = 0;
+  for (const t of st.txns) {
+    const into = t.type === 'transfer' ? (t.toAccountId === acc.id ? 1 : t.accountId === acc.id ? -1 : 0) : (t.accountId === acc.id ? TYPES[t.type].sign : 0);
+    if (!into) continue;
+    const amt = t.type === 'transfer' && into > 0 ? (t.toAmount ?? t.amount) : t.amount;
+    all += into * amt;
+    if (close && t.date <= close) le += into * amt; else if (into > 0) paidAfter += amt;
+  }
+  return { le, all, paidAfter };
+}
+// owed = deuda total; statement = facturado (lo del último estado de cuenta que falta pagar); cycle = consumos del ciclo actual (aún no facturados)
 export function creditInfo(st, acc, ref = today()) {
   if (acc.kind !== 'credit') return null;
   const bal = (accountBalances(st)[acc.id]) || 0;
@@ -248,21 +267,22 @@ export function creditInfo(st, acc, ref = today()) {
   const inCuotas = (st.plans || []).filter(pl => pl.withKind === 'card' && pl.accountId === acc.id).reduce((s, pl) => s + planRemaining(pl), 0);
   const info = { owed, inCuotas, limit: acc.limit || 0, available: acc.limit ? acc.limit - owed - inCuotas : null };
   if (!acc.closeDay || !acc.dueDay) return info;
-  const mk = monthKey(ref);
-  let close = clampDay(mk, acc.closeDay); if (close > ref) close = clampDay(shiftMonth(mk, -1), acc.closeDay);
+  const close = lastClose(acc, ref);
   const due = clampDay(acc.dueDay > acc.closeDay ? monthKey(close) : shiftMonth(monthKey(close), 1), acc.dueDay);
-  // lo que debías al cierre, menos lo que pagaste después del cierre
-  let balAtClose = acc.initial || 0; let paidAfter = 0;
-  for (const t of st.txns) {
-    const into = t.type === 'transfer' ? (t.toAccountId === acc.id ? 1 : t.accountId === acc.id ? -1 : 0) : (t.accountId === acc.id ? TYPES[t.type].sign : 0);
-    if (!into) continue;
-    const amt = t.type === 'transfer' && into > 0 ? (t.toAmount ?? t.amount) : t.amount;
-    if (t.date <= close) balAtClose += into * amt;
-    else if (into > 0) paidAfter += amt;
-  }
+  const { le, paidAfter } = cardSums(st, acc, close);
+  const cycleStart = acc.initialDate && acc.initialDate > close ? (acc.initialCycle || 0) : 0; // consumos del ciclo que anotaste al crear/ajustar
+  const balAtClose = (acc.initial || 0) + cycleStart + le;
   const statement = Math.max(0, -balAtClose - paidAfter);
+  const cycle = Math.max(0, owed - statement);
   const daysLeft = Math.round((new Date(due + 'T12:00') - new Date(ref + 'T12:00')) / 864e5);
-  return { ...info, close, due, statement, daysLeft };
+  return { ...info, close, due, statement, cycle, daysLeft, nextClose: clampDay(shiftMonth(monthKey(close), 1), acc.closeDay) };
+}
+// Ajusta la tarjeta para que hoy muestre: facturado = billed y ciclo actual = cycle (sin tocar el historial)
+export function setCardDebt(st, acc, billed, cycle, ref = today()) {
+  const { all, le, paidAfter } = cardSums(st, acc, acc.closeDay ? lastClose(acc, ref) : null);
+  acc.initial = -(billed + cycle) - all;
+  if (acc.closeDay) { acc.initialDate = ref; acc.initialCycle = cycle + (all - le) - paidAfter; }
+  else { delete acc.initialDate; delete acc.initialCycle; }
 }
 export function creditAlerts(st, ref = today()) {
   return st.accounts.filter(a => a.kind === 'credit' && !a.archived).map(a => ({ acc: a, ...creditInfo(st, a, ref) }))
@@ -323,4 +343,9 @@ export function goalInfo(st, g, ref = today()) {
     monthsLeft = Math.max(1, (y2 - y1) * 12 + (m2 - m1)); perMonth = Math.ceil(left / monthsLeft);
   }
   return { saved, left, pct: g.target ? Math.min(1, saved / g.target) : 0, perMonth, monthsLeft, done: saved >= g.target };
+}
+
+export function investInfo(acc) {
+  const hs = acc.holdings || []; const invested = hs.reduce((s, x) => s + (x.invested || 0), 0), value = hs.reduce((s, x) => s + (x.value || 0), 0);
+  return { invested, value, gain: value - invested, pct: invested ? (value - invested) / invested : 0 };
 }
