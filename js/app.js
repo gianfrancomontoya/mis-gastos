@@ -7,7 +7,7 @@ import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, 
 import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: monthKey(today()), cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };
@@ -317,11 +317,12 @@ VIEWS.txns = () => {
   const upd = k => v => { f[k] = v; ui.txLimit = 150; render(); };
   const curMk = monthKey(today());
   const mk = f.month || null;
+  const ariaBtn = (b, l) => { b.setAttribute('aria-label', l); return b; };
   // Mes: flechas para moverse; "Todo" muestra todos los meses
   const monthbar = h('div', { class: 'monthbar' },
-    btn(icon('back', 2.4), () => { f.month = shiftMonth(mk || curMk, mk ? -1 : 0); ui.txLimit = 150; render(); }, 'icon-btn'),
+    ariaBtn(btn(icon('back', 2.4), () => { f.month = shiftMonth(mk || curMk, mk ? -1 : 0); ui.txLimit = 150; render(); }, 'icon-btn'), 'Mes anterior'),
     h('span', { class: 'mlabel' }, mk ? monthName(mk) : 'Todos los meses'),
-    btn(icon('chev', 2.4), () => { f.month = shiftMonth(mk || curMk, mk ? 1 : 0); ui.txLimit = 150; render(); }, 'icon-btn'),
+    ariaBtn(btn(icon('chev', 2.4), () => { f.month = shiftMonth(mk || curMk, mk ? 1 : 0); ui.txLimit = 150; render(); }, 'icon-btn'), 'Mes siguiente'),
     h('button', { type: 'button', class: 'pillbtn' + (mk ? '' : ' on'), onclick: () => { f.month = mk ? '' : curMk; render(); } }, mk ? 'Ver todo' : 'Este mes'));
   const pill = (opts, val, key, allLabel) => {
     const el = select([['', allLabel], ...opts], val, upd(key), { class: 'pill' + (val ? ' on' : ''), 'aria-label': allLabel }); return el;
@@ -500,16 +501,17 @@ VIEWS.reports = () => {
   const diff = prev ? (total - prev) / prev : null;
   const hasSplits = kind === 'expense' && st.txns.some(t => t.split && monthKey(t.date) === mk);
   return { title: 'Reportes', body: [
-    h('div', { class: 'monthnav' }, btn(icon('back', 2.4), () => { ui.repMonth = shiftMonth(mk, -1); render(); }, 'icon-btn'), h('strong', null, monthName(mk)),
-      btn(icon('chev', 2.4), () => { ui.repMonth = shiftMonth(mk, 1); render(); }, 'icon-btn')),
+    h('div', { class: 'monthnav' }, h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Mes anterior', onclick: () => { ui.repMonth = shiftMonth(mk, -1); render(); } }, icon('back', 2.4)), h('strong', null, monthName(mk)),
+      h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Mes siguiente', onclick: () => { ui.repMonth = shiftMonth(mk, 1); render(); } }, icon('chev', 2.4))),
     h('div', { class: 'seg' }, [['expense', 'Gastos'], ['income', 'Ingresos']].map(([k, l]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { ui.repKind = k; render(); } }, l))),
     card(donut(slices, total, kind === 'expense' ? 'gastado' : 'ingresos'),
       h('div', { class: 'stats' },
-        h('div', null, h('span', { class: 'lbl' }, mk === monthKey(today()) ? 'vs. mes pasado a la fecha' : 'vs. mes anterior'), h('strong', { class: diff === null ? '' : (diff > 0) === (kind === 'expense') ? 'neg' : 'pos' }, diff === null ? '—' : `${diff > 0 ? '+' : ''}${Math.round(diff * 100)}%`)),
+        h('div', null, h('span', { class: 'lbl' }, mk === monthKey(today()) ? 'vs. mes pasado*' : 'vs. mes anterior'), h('strong', { class: diff === null ? '' : (diff > 0) === (kind === 'expense') ? 'neg' : 'pos' }, diff === null ? '—' : `${diff > 0 ? '+' : ''}${Math.round(diff * 100)}%`)),
         kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Promedio por día'), h('strong', null, money(Math.round(total / days)))) : null,
-        kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Promedio 3 meses previos'), h('strong', null, money(avg3))) : null),
+        kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Media 3 meses'), h('strong', null, money(avg3))) : null),
       (() => { const t = monthTotals(st, mk); if (!t.inc) return h('p', { class: 'muted small center' }, 'Registra tus ingresos para ver cuánto te sobra cada mes.');
         const left = t.inc - t.exp; return h('p', { class: 'center' }, left >= 0 ? `Te sobró ${money(left)} (${Math.round(left / t.inc * 100)}% de tus ingresos)` : `Gastaste ${money(-left)} más de lo que ingresó`); })(),
+      isCur && diff !== null ? h('p', { class: 'muted small center' }, '* Contra los mismos días del mes pasado.') : null,
       hasSplits ? h('p', { class: 'muted small' }, 'Los gastos divididos cuentan solo tu parte.') : null),
     slices.length ? card(h('div', { class: 'legend' }, slices.map(sl => colorize(h('button', { type: 'button', class: 'leg', onclick: () => { ui.txFilter = { q: '', month: mk, cat: sl.id, acc: '', type: '' }; tab('txns'); } },
       h('span', { class: 'dot' }), h('span', { class: 'ln' }, `${sl.icon} ${sl.name}`), h('span', { class: 'lp' }, `${Math.round(sl.value / total * 100)}%`), h('span', { class: 'la' }, money(sl.value))), sl.color)))) : h('p', { class: 'muted center' }, 'Sin datos este mes.'),
@@ -524,7 +526,7 @@ VIEWS.more = () => {
   return { title: 'Más', body: [
     h('div', { class: 'menu' },
       item('🤝', 'Divisiones y préstamos', 'debts', people.length ? `${people.length} con saldo pendiente` : 'Quién te debe y a quién debes'),
-      item('🏦', 'Cuentas', 'accounts', 'Efectivo, Yape, tarjeta… y sus saldos'),
+      item('🏦', 'Cuentas', 'accounts', 'Efectivo, Yape, tarjetas e inversiones'),
       item('🎯', 'Presupuestos', 'budgets', 'Topes mensuales por categoría'),
       item('🗓️', 'Compras en cuotas', 'plans', st.plans.length ? `${st.plans.filter(pl => planPaidCount(pl) < pl.n).length} en curso` : 'Con tarjeta o con personas'),
       item('🐷', 'Metas de ahorro', 'goals', (st.goals || []).length ? `${st.goals.length} meta${st.goals.length === 1 ? '' : 's'}` : 'Fondo de emergencia, viajes…'),
@@ -547,9 +549,9 @@ VIEWS.accounts = () => {
     const ci = creditInfo(st, a); const ii = a.kind === 'invest' ? investInfo(a) : null;
     let sub = null, right;
     if (ci) {
-      sub = [ci.due ? h('small', { class: 'l2' }, `Facturado ${m$(ci.statement, a.id)} · paga el ${shortDate(ci.due)}`) : null,
-        h('small', { class: 'l2' }, [ci.due ? `Ciclo actual ${m$(ci.cycle, a.id)}` : '', ci.limit ? `disponible ${m$(ci.available, a.id)}` : ''].filter(Boolean).join(' · ') || null)];
-      right = h('span', { class: ci.owed ? 'neg num' : 'num' }, ci.owed ? `debes ${m$(ci.owed, a.id)}` : 'sin deuda');
+      sub = [ci.due ? h('small', { class: 'l2' }, `Facturado ${m$(ci.statement, a.id)} · paga ${shortDate(ci.due)}`) : null,
+        h('small', { class: 'l2' }, [ci.due ? `Este ciclo ${m$(ci.cycle, a.id)}` : '', ci.limit ? `libre ${m$(ci.available, a.id)}` : ''].filter(Boolean).join(' · ') || null)];
+      right = h('span', { class: ci.owed ? 'neg num' : 'num' }, ci.owed ? m$(ci.owed, a.id) : 'sin deuda');
     } else if (ii) {
       sub = `Invertido ${m$(ii.invested, a.id)} · ${ii.gain >= 0 ? 'ganas' : 'pierdes'} ${m$(Math.abs(ii.gain), a.id)} (${(ii.pct * 100).toFixed(1)}%)`;
       right = h('span', { class: 'num' }, m$(ii.value, a.id));
@@ -561,13 +563,13 @@ VIEWS.accounts = () => {
       h('span', { class: 'dot big' }), h('span', { class: 'mt' }, a.name, Array.isArray(sub) ? sub : sub ? h('small', null, sub) : null), right, chev()), a.color);
   };
   const by = k => st.accounts.filter(a => !a.archived && (a.kind || 'normal') === k);
-  return { title: 'Cuentas', action: btn(icon('plus', 2.4), () => go('accountEdit', {}), 'icon-btn'), body: [
+  return { title: 'Cuentas', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('accountEdit', {}) }, icon('plus', 2.4)), body: [
     h('p', { class: 'muted small' }, 'Solo guarda nombres y saldos. Nunca pongas números de tarjeta o de cuenta.'),
     btn('+ Agregar cuenta, tarjeta o inversión', () => go('accountEdit', {}), 'primary block'),
     st.accounts.some(a => a.currency === 'USD') ? h('div', { class: 'mtop' }, rateCard()) : null,
     h('h2', { class: 'sec' }, 'Cuentas y efectivo'), h('div', { class: 'menu' }, by('normal').map(row)),
     by('credit').length ? [h('h2', { class: 'sec' }, 'Tarjetas de crédito'), h('div', { class: 'menu' }, by('credit').map(row)),
-      h('p', { class: 'muted small' }, 'Facturado: lo del último estado de cuenta, que pagas en la fecha de pago. Ciclo actual: lo que gastaste después del corte; se factura en el próximo.')] : null,
+      h('p', { class: 'muted small' }, 'A la derecha, todo lo que debes. Facturado: lo del último estado de cuenta, que pagas en la fecha de pago. Este ciclo: lo que gastaste después del corte; se factura en el próximo. Libre: lo que te queda de línea.')] : null,
     by('invest').length ? [h('h2', { class: 'sec' }, 'Inversiones'), h('div', { class: 'menu' }, by('invest').map(row))] : null,
     st.accounts.some(a => a.archived) ? h('p', { class: 'muted small' }, 'Archivadas: ' + st.accounts.filter(a => a.archived).map(a => a.name).join(', ')) : null] };
 };
@@ -649,12 +651,12 @@ VIEWS.invest = (p) => {
   const rows = (a.holdings || []).map(hd => {
     const val = h('input', { inputmode: 'decimal', value: centsToInput(hd.value || 0), 'aria-label': `Valor de ${hd.name}` }); inputs.push([hd, val]);
     const g = (hd.value || 0) - (hd.invested || 0);
-    return h('div', { class: 'brow' }, h('div', null, h('div', null, hd.name), h('small', { class: 'muted' }, `Pusiste ${money(hd.invested, { cur: c })} · ${g >= 0 ? '+' : '−'}${money(Math.abs(g), { cur: c })}${hd.updatedAt ? ' · ' + shortDate(hd.updatedAt) : ''}`)), val);
+    return h('div', { class: 'brow' }, h('div', null, h('div', null, hd.name), h('small', { class: 'muted' }, `Pusiste ${money(hd.invested, { cur: c })} · ${g >= 0 ? '+' : '−'}${money(Math.abs(g), { cur: c })}${hd.updatedAt ? ' · al ' + shortDate(hd.updatedAt) : ''}`)), val);
   });
   const nName = h('input', { type: 'text', placeholder: 'Ej: Apple, S&P 500, fondo', maxlength: 40 });
   const nInv = h('input', { inputmode: 'decimal', placeholder: '0.00' }), nVal = h('input', { inputmode: 'decimal', placeholder: '0.00' });
   const err = h('p', { class: 'err' });
-  return { title: a.name, action: btn(icon('edit'), () => go('accountEdit', { id: a.id }), 'icon-btn'), body: [
+  return { title: a.name, action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Editar', onclick: () => go('accountEdit', { id: a.id }) }, icon('edit')), body: [
     card(h('div', { class: 'kpi-row' },
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Vale hoy'), h('strong', null, money(ii.value, { cur: c }))),
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Ganancia'), h('strong', { class: ii.gain >= 0 ? 'pos' : 'neg' }, `${ii.gain >= 0 ? '+' : '−'}${money(Math.abs(ii.gain), { cur: c })}`))),
@@ -687,7 +689,7 @@ VIEWS.debts = () => {
   const people = peopleBalances(st);
   const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
   const closed = st.debts.filter(d => debtOpen(d) <= 0 && !(d.payments || []).some(x => x.consolidated)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
-  return { title: 'Divisiones', action: btn(icon('plus', 2.4), () => go('debtNew'), 'icon-btn'), body: [
+  return { title: 'Divisiones', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('debtNew') }, icon('plus', 2.4)), body: [
     card(h('div', { class: 'kpi-row' }, h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Te deben'), h('strong', { class: 'pos' }, money(owed))),
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes'), h('strong', { class: 'neg' }, money(iOwe))))),
     h('div', { class: 'row gap' }, btn('+ Registrar deuda', () => go('debtNew'), 'primary'), btn('Importar de Splitwise', () => go('splitwise'), '')),
@@ -854,13 +856,13 @@ function planBar(pl) {
 }
 VIEWS.plans = () => {
   const rows = commitments(st, 6); const active = st.plans.filter(pl => planPaidCount(pl) < pl.n), done = st.plans.filter(pl => planPaidCount(pl) >= pl.n);
-  const any = rows.some(r => r.pay || r.receive);
-  return { title: 'Cuotas', action: btn(icon('plus', 2.4), () => go('planEdit', {}), 'icon-btn'), body: [
+  const any = rows.some(r => r.pay || r.receive); const anyRec = rows.some(r => r.receive);
+  return { title: 'Cuotas', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('planEdit', {}) }, icon('plus', 2.4)), body: [
     h('p', { class: 'muted small' }, 'Compras en cuotas con tu tarjeta o con personas (familia, amigos), y también lo que otros te pagan en cuotas. Cada cuota se registra como gasto el mes que la pagas.'),
     btn('+ Nueva compra en cuotas', () => go('planEdit', {}), 'primary block'),
     any ? card(h('h2', null, 'Comprometido en los próximos meses'), h('table', { class: 'tbl' },
-      h('tr', null, h('th', null, 'Mes'), h('th', null, 'Pagas'), h('th', null, 'Te pagan')),
-      rows.map(r => h('tr', null, h('td', null, monthName(r.mk)), h('td', { class: r.pay ? 'neg' : 'muted' }, r.pay ? money(r.pay) : '—'), h('td', { class: r.receive ? 'pos' : 'muted' }, r.receive ? money(r.receive) : '—'))))) : null,
+      h('tr', null, h('th', null, 'Mes'), h('th', null, 'Pagas'), anyRec ? h('th', null, 'Te pagan') : null),
+      rows.map(r => h('tr', null, h('td', null, monthName(r.mk)), h('td', { class: r.pay ? 'num' : 'muted' }, r.pay ? money(r.pay) : '—'), anyRec ? h('td', { class: r.receive ? 'pos' : 'muted' }, r.receive ? money(r.receive) : '—') : null)))) : null,
     active.length ? card(h('h2', null, 'En curso'), active.map(planBar)) : h('p', { class: 'muted center' }, 'No tienes compras en cuotas en curso.'),
     done.length ? card(h('h2', null, 'Completadas'), done.map(planBar)) : null] };
 };
@@ -918,7 +920,7 @@ VIEWS.planEdit = (p) => {
 VIEWS.plan = (p) => {
   const pl = byId(st.plans, p.id); if (!pl) { setTimeout(back); return { title: '', body: [] }; }
   const cs = planCuotas(pl); const next = cs.find(c => !c.paid);
-  return { title: pl.name, action: btn(icon('edit'), () => go('planEdit', { id: pl.id }), 'icon-btn'), body: [
+  return { title: pl.name, action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Editar', onclick: () => go('planEdit', { id: pl.id }) }, icon('edit')), body: [
     card(planBar(pl), h('p', { class: 'muted small' }, pl.withKind === 'card' ? `Con ${accName(pl.accountId)}. Cada cuota se registra como gasto en la tarjeta el mes que te la cobran.`
       : pl.dir === 'receive' ? `${pl.person} te paga en cuotas. Lo que entra no cuenta como ingreso.` : `Le pagas a ${pl.person}. Cada cuota se registra como gasto cuando la pagas.`),
       next ? btn(`${pl.dir === 'receive' ? 'Me pagó' : 'Pagué'} la cuota ${next.i + 1}`, () => go('planPay', { id: pl.id, i: next.i }), 'primary block') : null),
@@ -949,7 +951,7 @@ VIEWS.planPay = (p) => {
 // ================= Metas de ahorro =================
 VIEWS.goals = () => {
   const list = (st.goals || []).map(g => ({ g, ...goalInfo(st, g) }));
-  return { title: 'Metas de ahorro', action: btn(icon('plus', 2.4), () => go('goalEdit', {}), 'icon-btn'), body: [
+  return { title: 'Metas de ahorro', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('goalEdit', {}) }, icon('plus', 2.4)), body: [
     h('p', { class: 'muted small' }, 'Por ejemplo un fondo de emergencia o un viaje. Puedes anotar lo que separas a mano, o elegir una cuenta donde guardas ese ahorro.'),
     btn('+ Nueva meta', () => go('goalEdit', {}), 'primary block'),
     list.length ? card(list.map(goalBar)) : h('p', { class: 'muted center' }, 'Aún no tienes metas.')] };
@@ -981,7 +983,7 @@ VIEWS.goal = (p) => {
   const x = goalInfo(st, g);
   const amt = h('input', { inputmode: 'decimal', placeholder: '0.00' }); const err = h('p', { class: 'err' });
   const add = sign => () => { const a = parseAmount(amt.value); if (!a || a <= 0) return (err.textContent = 'Monto inválido.'); (g.entries ||= []).push({ date: today(), amount: sign * a }); commit(sign > 0 ? 'Ahorro anotado' : 'Retiro anotado'); };
-  return { title: g.name, action: btn(icon('edit'), () => go('goalEdit', { id: g.id }), 'icon-btn'), body: [
+  return { title: g.name, action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Editar', onclick: () => go('goalEdit', { id: g.id }) }, icon('edit')), body: [
     card(goalBar({ g, ...x }), g.deadline ? h('p', { class: 'small muted' }, `Para el ${shortDate(g.deadline)}${x.perMonth ? `: separa unos ${money(x.perMonth)} al mes durante ${x.monthsLeft} mes${x.monthsLeft === 1 ? '' : 'es'}` : ''}.`) : null),
     g.accountId ? h('p', { class: 'muted small' }, `El avance es el saldo de ${accName(g.accountId)}. Para sumar, transfiere dinero a esa cuenta.`)
       : card(h('h2', null, 'Anotar'), amt, err, h('div', { class: 'row gap' }, btn('+ Separé', add(1), 'primary'), btn('− Usé', add(-1), '')),
@@ -1013,7 +1015,7 @@ VIEWS.budgets = () => {
 // ================= Gastos fijos =================
 VIEWS.recurring = () => {
   const found = detectRecurring(st);
-  return { title: 'Gastos fijos', action: btn(icon('plus', 2.4), () => go('recurringEdit', {}), 'icon-btn'), body: [
+  return { title: 'Gastos fijos', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('recurringEdit', {}) }, icon('plus', 2.4)), body: [
     h('div', { class: 'note' }, 'Nunca se registran solos. Cuando llega el día te aparecen en Inicio como sugerencia, y tú confirmas el monto real o los saltas ese mes.'),
     st.recurring.length ? h('div', { class: 'menu' }, st.recurring.map(r => h('button', { type: 'button', class: 'menu-i', onclick: () => go('recurringEdit', { id: r.id }) },
       h('span', { class: 'mi' }, byId(st.categories, r.categoryId)?.icon || '🔁'), h('span', { class: 'mt' }, r.name, h('small', null, `Día ${r.day} · aprox. ${money(r.amount)}${r.paused ? ' · pausado' : ''}`)), chev())))
@@ -1054,7 +1056,7 @@ VIEWS.categories = () => {
   const list = type => h('div', { class: 'menu' }, st.categories.filter(c => c.type === type).sort((a, b) => (!!a.archived - !!b.archived) || a.name.localeCompare(b.name, 'es')).map(c =>
     colorize(h('button', { type: 'button', class: 'menu-i' + (c.archived ? ' dim' : ''), onclick: () => go('categoryEdit', { id: c.id }) },
       h('span', { class: 'mi tint' }, c.icon), h('span', { class: 'mt' }, c.name, h('small', null, `${count[c.id] || 0} movimientos${c.archived ? ' · archivada' : ''}`)), chev()), c.color)));
-  return { title: 'Categorías', action: btn(icon('plus', 2.4), () => go('categoryEdit', {}), 'icon-btn'), body: [h('h2', { class: 'sec' }, 'Gastos'), list('expense'), h('h2', { class: 'sec' }, 'Ingresos (tus fuentes: trabajos, ventas…)'), list('income')] };
+  return { title: 'Categorías', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('categoryEdit', {}) }, icon('plus', 2.4)), body: [h('h2', { class: 'sec' }, 'Gastos'), list('expense'), h('h2', { class: 'sec' }, 'Ingresos (tus fuentes: trabajos, ventas…)'), list('income')] };
 };
 VIEWS.categoryEdit = (p) => {
   const c = p.id ? byId(st.categories, p.id) : null;
