@@ -8,7 +8,7 @@ import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv
 import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 let ui = { tab: 'home', stack: [], txFilter: { q: '', month: monthKey(today()), cat: '', acc: '', type: '' }, repMonth: monthKey(today()), repKind: 'expense', txLimit: 150 };
@@ -70,6 +70,9 @@ function emptyArt() {
     svgEl('path', { d: 'M0 62c20-10 40 10 60 0s40-10 60 0 30 6 40 0v34H0z', class: 'ea-w1' }),
     svgEl('path', { d: 'M0 74c22-8 42 8 64 0s42-8 64 0 22 5 32 0v22H0z', class: 'ea-w2' }));
 }
+// Inicial de una persona en un círculo con su propio color (siempre el mismo para el mismo nombre)
+const avatar = name => { let n = 0; for (const ch of norm(name)) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  const el = h('span', { class: 'tile avatar' }, h('b', null, (name || '?').trim().slice(0, 1).toUpperCase())); el.style.setProperty('--c', PALETTE[n % PALETTE.length]); return el; };
 const empty = (title, text, action) => h('div', { class: 'empty' }, emptyArt(), h('strong', null, title), text ? h('p', { class: 'muted small' }, text) : null, action || null);
 const chev = () => h('span', { class: 'chev' }, icon('chev'));
 const card = (...c) => h('section', { class: 'card' }, ...c);
@@ -295,16 +298,16 @@ VIEWS.home = () => {
   const row = (ic, t, sub, act, onclick, color) => h(onclick ? 'button' : 'div', { type: onclick ? 'button' : null, class: 'tx todo' + (onclick ? '' : ' static'), onclick },
     typeof ic === 'string' ? tile(ic, color || 'var(--accent)') : ic, h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, t), sub ? h('span', { class: 'tx-s' }, sub) : null), act);
   const act = (label, fn, primary = true) => h('button', { type: 'button', class: 'btn small' + (primary ? ' primary' : ''), onclick: e => { e.stopPropagation(); fn(); } }, label);
-  for (const c of creditAlerts(st)) todo.push(row('credit-card', `Pagar ${c.acc.name}`, `${m$(c.statement, c.acc.id)} · ${c.daysLeft < 0 ? 'venció el ' + shortDate(c.due) : c.daysLeft === 0 ? 'vence hoy' : c.daysLeft === 1 ? 'vence mañana' : 'vence en ' + c.daysLeft + ' días'}`,
+  for (const c of creditAlerts(st)) todo.push(row(tile('credit-card', '#4A7FB5'), `Pagar ${c.acc.name}`, `${m$(c.statement, c.acc.id)} · ${c.daysLeft < 0 ? 'venció el ' + shortDate(c.due) : c.daysLeft === 0 ? 'vence hoy' : c.daysLeft === 1 ? 'vence mañana' : 'vence en ' + c.daysLeft + ' días'}`,
     act('Pagar', () => go('edit', { payCard: c.acc.id, amount: c.statement }))));
-  for (const c of cuotasDue(st)) todo.push(row('calendar-clock', planLabel(c.pl), `Cuota ${c.i + 1}/${c.pl.n} · ${money(c.amount, { cur: planCur(c.pl) })} · ${shortDate(c.date)}`,
+  for (const c of cuotasDue(st)) todo.push(row(tile('calendar-clock', '#E2674A'), planLabel(c.pl), `Cuota ${c.i + 1}/${c.pl.n} · ${money(c.amount, { cur: planCur(c.pl) })} · ${shortDate(c.date)}`,
     act(c.pl.dir === 'receive' ? 'Me pagó' : 'Pagada', () => go('planPay', { id: c.pl.id, i: c.i }))));
-  for (const d of recurringDue(st)) todo.push(row('repeat', d.r.name, `Aprox. ${m$(d.r.amount, d.r.accountId)} · ${shortDate(d.date)}`,
+  for (const d of recurringDue(st)) todo.push(row(tile('repeat', '#7A5C99'), d.r.name, `Aprox. ${m$(d.r.amount, d.r.accountId)} · ${shortDate(d.date)}`,
     h('span', { class: 'sug-b' }, act('No', () => { (d.r.skipped ||= []).push(d.month); commit('Omitido este mes'); }, false), act('Registrar', () => go('edit', { recurring: d.r.id, month: d.month, date: d.date })))));
   for (const b of budgetStatus(st, mk).filter(b => b.level === 'over')) todo.push(row(tile(catGlyph(b.cat), b.cat.color), `${b.cat.name}: pasaste el tope`, `${money(b.spent)} de ${money(b.limit)}`, chev(), () => go('budgets')));
-  if (!st.settings.balancesSet && cash.some(a => bal[a.id] < 0)) todo.push(row('scale', 'Ajusta tus saldos', 'Pon cuánto tienes hoy en cada cuenta', chev(), () => go('accounts')));
-  if (lastB > (st.settings.backupEveryDays || 7)) todo.push(row('hard-drive-download', 'Haz un respaldo', st.settings.lastBackupAt ? `El último fue hace ${Math.floor(lastB)} días` : 'Aún no tienes ninguno', chev(), () => go('backup')));
-  if (owed || iOwe) todo.push(row('handshake', owed ? `Te deben ${money(owed)}` : `Debes ${money(iOwe)}`, owed && iOwe ? `Tú debes ${money(iOwe)}` : `${people.length} persona${people.length === 1 ? '' : 's'}`, chev(), () => go('debts')));
+  if (!st.settings.balancesSet && cash.some(a => bal[a.id] < 0)) todo.push(row(tile('scale', '#C2861A'), 'Ajusta tus saldos', 'Pon cuánto tienes hoy en cada cuenta', chev(), () => go('accounts')));
+  if (lastB > (st.settings.backupEveryDays || 7)) todo.push(row(tile('hard-drive-download', '#1E8A60'), 'Haz un respaldo', st.settings.lastBackupAt ? `El último fue hace ${Math.floor(lastB)} días` : 'Aún no tienes ninguno', chev(), () => go('backup')));
+  if (owed || iOwe) todo.push(row(tile('handshake', '#D16D8C'), owed ? `Te deben ${money(owed)}` : `Debes ${money(iOwe)}`, owed && iOwe ? `Tú debes ${money(iOwe)}` : `${people.length} persona${people.length === 1 ? '' : 's'}`, chev(), () => go('debts')));
   if (todo.length) body.push(card(h('h2', null, 'Pendientes'), h('div', { class: 'txlist' }, todo)));
   // 4) Últimos movimientos
   const recent = sortTxns([...st.txns]).slice(0, 6); const groups = [];
@@ -716,7 +719,7 @@ VIEWS.debts = () => {
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes'), h('strong', { class: 'neg' }, money(iOwe))))),
     h('div', { class: 'row gap' }, btn('+ Registrar deuda', () => go('debtNew'), 'primary'), btn('Importar de Splitwise', () => go('splitwise'), '')),
     people.length ? h('div', { class: 'menu mtop' }, people.map(pp => { const net = pp.owedToMe - pp.iOwe; return h('button', { type: 'button', class: 'menu-i', onclick: () => go('person', { name: pp.person }) },
-      h('span', { class: 'mi' }, pp.person.slice(0, 1).toUpperCase()), h('span', { class: 'mt' }, pp.person, h('small', null, `${pp.debts.length} pendiente${pp.debts.length === 1 ? '' : 's'}`)),
+      avatar(pp.person), h('span', { class: 'mt' }, pp.person, h('small', null, `${pp.debts.length} pendiente${pp.debts.length === 1 ? '' : 's'}`)),
       h('span', { class: 'right' }, net > 0 ? h('div', { class: 'pos' }, `te debe ${money(net)}`) : net < 0 ? h('div', { class: 'neg' }, `le debes ${money(-net)}`) : h('div', { class: 'muted' }, 'a mano')), chev()); }))
       : empty('Todo en paz', 'Nadie te debe y no le debes a nadie. Usa "Dividir" al registrar un gasto o el + de arriba.'),
     st.plans.some(pl => pl.withKind === 'person' && planPaidCount(pl) < pl.n) ? card(h('h2', null, 'Cuotas con personas'), st.plans.filter(pl => pl.withKind === 'person' && planPaidCount(pl) < pl.n).map(planBar), btn('Ver cuotas', () => go('plans'), 'link')) : null,
@@ -1085,7 +1088,7 @@ VIEWS.categoryEdit = (p) => {
   let type = c?.type || 'expense', color = c?.color || PALETTE[st.categories.length % PALETTE.length];
   const name = h('input', { type: 'text', value: c?.name || '', maxlength: 30 });
   let g = p._g || (c ? catGlyph(c) : 'tag');
-  const pick = h('div', { class: 'glyphs' }, PICK_GLYPHS.map(k => h('button', { type: 'button', class: 'gpick' + (k === g ? ' on' : ''), 'aria-label': k, onclick: e => {
+  const pick = h('div', { class: 'glyphs' }, PICK_GLYPHS.map(k => h('button', { type: 'button', class: 'gpick' + (k === g ? ' on' : ''), 'aria-label': 'Elegir este ícono', onclick: e => {
     g = p._g = k; pick.querySelectorAll('.gpick').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, glyph(k))));
   pick.style.setProperty('--c', color);
   const used = c && st.txns.some(t => t.categoryId === c.id);
