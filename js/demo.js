@@ -1,0 +1,33 @@
+// Modo demostración (?demo=1): datos inventados, solo en memoria. No lee ni escribe tu bóveda.
+import { uid, today, addDays, monthKey, shiftMonth } from './util.js';
+import { newState, findCategory, addTxn } from './model.js';
+export function demoState() {
+  const st = newState(); st.settings.usdRate = 3.75; st.settings.balancesSet = true; st.settings.lastBackupAt = new Date().toISOString();
+  const [ef, yape, deb] = st.accounts; ef.initial = 42000; yape.initial = 15000; deb.initial = 250000;
+  const usd = { id: uid(), name: 'Ahorro dólares', currency: 'USD', initial: 120000, color: '#5e81ac' };
+  const visa = { id: uid(), name: 'Visa Oro', kind: 'credit', initial: -85000, limit: 600000, closeDay: 15, dueDay: 5, color: '#e76f51' };
+  st.accounts.push(usd, visa);
+  let rnd = 7; const r = () => (rnd = (rnd * 9301 + 49297) % 233280) / 233280;
+  const C = n => findCategory(st, n, 'expense').id;
+  const items = [['Comida', ['Pan', 'Mercado', 'Leche', 'Frutas'], 300, 4000], ['Transporte', ['Pasaje', 'Metropolitano'], 150, 600], ['Taxi', ['Taxi', 'Uber a casa'], 800, 2800],
+    ['Restaurante', ['Menú', 'Almuerzo', 'Cena con amigos'], 1200, 9000], ['Entretenimiento', ['Cine', 'Netflix'], 2000, 6000], ['Salud', ['Farmacia'], 1500, 8000]];
+  const t0 = today();
+  for (let d = 0; d < 110; d++) {
+    const date = addDays(t0, -d);
+    for (let k = 0; k < 2; k++) { const [cat, notes, lo, hi] = items[Math.floor(r() * items.length)]; addTxn(st, { type: 'expense', amount: Math.round(lo + r() * (hi - lo)), date, accountId: r() < 0.6 ? ef.id : r() < 0.5 ? yape.id : visa.id, categoryId: C(cat), note: notes[Math.floor(r() * notes.length)], source: 'demo' }); }
+  }
+  for (let m = 0; m < 4; m++) addTxn(st, { type: 'income', amount: 420000, date: `${shiftMonth(monthKey(t0), -m)}-01`, accountId: deb.id, categoryId: findCategory(st, 'Sueldo', 'income').id, note: 'Sueldo', source: 'demo' });
+  addTxn(st, { type: 'expense', amount: 1599, rate: 3.75, date: addDays(t0, -3), accountId: usd.id, categoryId: C('Entretenimiento'), note: 'Suscripción', source: 'demo' });
+  st.budgets[C('Restaurante')] = 60000; st.budgets[C('Taxi')] = 30000; st.budgets[C('Comida')] = 50000;
+  st.debts.push({ id: uid(), person: 'Ana', direction: 'owed_to_me', amount: 88485, date: addDays(t0, -20), note: 'Deuda anterior', payments: [] },
+    { id: uid(), person: 'Ana', direction: 'owed_to_me', amount: 2090, date: addDays(t0, -6), note: 'taxi error', payments: [] },
+    { id: uid(), person: 'Ana', direction: 'i_owe', amount: 1390, date: addDays(t0, -4), note: 'taxi regreso casino', categoryId: C('Taxi'), payments: [] },
+    { id: uid(), person: 'Luis', direction: 'owed_to_me', amount: 3000, date: addDays(t0, -2), note: 'Cena cumple', payments: [] });
+  st.plans.push({ id: uid(), dir: 'pay', withKind: 'card', accountId: visa.id, name: 'Laptop', n: 12, per: 50417, firstDate: `${shiftMonth(monthKey(t0), -5)}-28`, categoryId: C('Casa'), paid: { 0: { before: true }, 1: { before: true }, 2: { before: true }, 3: { before: true }, 4: { before: true } } },
+    { id: uid(), dir: 'pay', withKind: 'person', person: 'Mamá', name: 'Celular', n: 6, per: 15000, firstDate: addDays(t0, -2), categoryId: C('Comunicaciones'), paid: {} });
+  st.goals.push({ id: uid(), name: 'Fondo de emergencia', target: 1000000, deadline: `${shiftMonth(monthKey(t0), 8)}-28`, entries: [{ date: t0, amount: 230000 }] });
+  st.recurring.push({ id: uid(), name: 'Internet', amount: 9900, categoryId: C('Servicios'), accountId: deb.id, day: Math.max(1, Number(t0.slice(8)) - 1), startMonth: monthKey(t0), done: [], skipped: [] });
+  st.accounts.push({ id: uid(), name: 'Acciones', kind: 'invest', currency: 'USD', initial: 0, color: '#6d597a',
+    holdings: [{ id: uid(), name: 'S&P 500 (VOO)', invested: 200000, value: 231050, updatedAt: t0 }, { id: uid(), name: 'Apple', invested: 50000, value: 46210, updatedAt: t0 }] });
+  return st;
+}
