@@ -114,8 +114,14 @@ Claude escribe aparece en la app abierta.
    existe, se crea con esa sola entrada. Si la versión cambió (él estaba usando la app), volver a leer y repetir.
 5. Para corregir uno: merge del mismo id con los campos que cambian. Para borrarlo:
    merge con `{ "items": { "<id>": { "__delete__": true } } }`.
-   Si cambia de mes, borrarlo del mes viejo y escribirlo en el nuevo.
-6. Confirmarle en una línea lo que quedó registrado.
+   Si cambia de mes, escribirlo en el nuevo y después borrarlo del viejo.
+   Si el movimiento salda una deuda o una cuota (`debts[].payments[].txnId`, `plans[].paid[].txnId`), corregir también esa parte.
+6. Volver a leer el documento y comprobar que el cambio quedó. La app junta los cambios de los dos, pero si justo
+   en ese instante está borrando algo del mismo mes, el del chat podría perderse: en ese caso, repetirlo.
+7. Confirmarle en una línea lo que quedó registrado.
+
+Un registro sin `type` conocido, `date` `AAAA-MM-DD` o `amount` numérico no se puede leer: la app no lo suma, lo conserva y
+muestra un aviso en Inicio.
 
 Cosas que Claude **no** hace desde el chat: cambiar `lock`, borrar meses enteros,
 escribir números de tarjeta o de cuenta, o registrar algo que él no dijo.

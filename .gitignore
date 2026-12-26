@@ -3,6 +3,7 @@
 *.json
 !manifest.webmanifest
 !tests/package.json
+!tests/package-lock.json
 mis-gastos-respaldo-*
 node_modules
 .DS_Store

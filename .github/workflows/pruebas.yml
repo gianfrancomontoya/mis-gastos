@@ -1,0 +1,28 @@
+# Corre todas las pruebas en cada cambio. Solo lee el código: no publica, no guarda nada y no usa claves.
+name: Pruebas
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pruebas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Acciones fijadas a un commit exacto, para que nadie pueda cambiarlas por otra cosa
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # Versiones exactas de tests/package-lock.json; sin ejecutar código de instalación de los paquetes
+      - run: npm ci --ignore-scripts
+        working-directory: tests
+      - run: npm test
+        working-directory: tests

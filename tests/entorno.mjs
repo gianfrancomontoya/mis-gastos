@@ -8,30 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const RAIZ = process.env.MG_RAIZ || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const espera = ms => new Promise(r => setTimeout(r, ms));
-const clon = v => JSON.parse(JSON.stringify(v));
 
-// ---------- Base de datos falsa con la misma forma que la del artifact ----------
-export class DbFalsa {
-  constructor(docs = {}) { this.docs = new Map(Object.entries(clon(docs))); this.oyentes = []; }
-  volcado() { return clon(Object.fromEntries(this.docs)); }
-  snapDoc(p) { const d = this.docs.get(p); return { id: p.split('/').pop(), exists: d !== undefined, data: () => (d === undefined ? undefined : clon(d)), metadata: { hasPendingWrites: false } }; }
-  doc(p) {
-    const db = this;
-    return { get: async () => db.snapDoc(p), set: async v => { db.docs.set(p, clon(v)); db.avisa(p, 'modified'); }, delete: async () => { db.docs.delete(p); db.avisa(p, 'removed'); },
-      collection: n => db.col(p + '/' + n), onSnapshot: f => { db.oyentes.push({ p, f, tipo: 'doc' }); f(db.snapDoc(p)); return () => {}; } };
-  }
-  col(c) {
-    const db = this; const hijos = () => [...db.docs.keys()].filter(k => k.startsWith(c + '/') && !k.slice(c.length + 1).includes('/')).map(k => db.snapDoc(k));
-    return { get: async () => { const docs = hijos(); return { empty: !docs.length, docs }; }, doc: id => db.doc(c + '/' + id),
-      onSnapshot: f => { db.oyentes.push({ p: c, f, tipo: 'col' }); f({ metadata: { hasPendingWrites: false }, docChanges: () => hijos().map(doc => ({ type: 'added', doc })) }); return () => {}; } };
-  }
-  avisa(p, type) {
-    for (const o of this.oyentes) {
-      if (o.tipo === 'doc' && o.p === p) o.f(this.snapDoc(p));
-      if (o.tipo === 'col' && p.startsWith(o.p + '/')) o.f({ metadata: { hasPendingWrites: false }, docChanges: () => [{ type, doc: this.snapDoc(p) }] });
-    }
-  }
-}
+export { DbFalsa } from './db-falsa.mjs';
 
 // ---------- Abre la app ----------
 export async function abrir({ modo, db = null, url = 'http://localhost/' }) {

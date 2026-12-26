@@ -71,8 +71,8 @@ export async function openBackup(password, text) {
   let f;
   try { f = JSON.parse(text); } catch { throw new Error('El archivo no es un respaldo de Mis Gastos.'); }
   if (!f || f.app !== 'mis-gastos' || f.type !== 'respaldo-cifrado') throw new Error('El archivo no es un respaldo de Mis Gastos.');
-  if (typeof f.iter !== 'number' || f.iter < 100000 || f.iter > 10000000) throw new Error('Respaldo dañado.');
+  if (![f.salt, f.iv, f.ct].every(x => typeof x === 'string' && /^[A-Za-z0-9+/]+=*$/.test(x)) || typeof f.iter !== 'number' || f.iter < 100000 || f.iter > 10000000) throw new Error('Respaldo dañado.');
   const key = await pbkdf2(password, b64.to(f.salt), f.iter, ['encrypt', 'decrypt']);
-  try { return { state: await decryptJson(key, f), createdAt: f.createdAt }; }
+  try { return { state: await decryptJson(key, f), createdAt: Number.isNaN(Date.parse(f.createdAt)) ? new Date().toISOString() : new Date(f.createdAt).toISOString() }; }
   catch { throw new Error('Contraseña incorrecta o archivo dañado.'); }
 }

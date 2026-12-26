@@ -3,13 +3,13 @@ import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, incomeByCat, budgetStatus, debtOpen, peopleBalances, knownPeople,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts,
-  planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, commitments, payCuota, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt } from './model.js';
+  planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, commitments, payCuota, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, problemIn, looksLikeNumber } from './model.js';
 import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, exportJson, readExport, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -63,8 +63,9 @@ const isStandalone = () => window.navigator.standalone === true || matchMedia('(
 const field = (label, input, hint) => h(['INPUT', 'SELECT', 'TEXTAREA'].includes(input?.tagName) ? 'label' : 'div',
   { class: 'field' }, h('span', { class: 'lbl' }, label), input, hint ? h('small', { class: 'hint' }, hint) : null);
 const ICON_MAP = { home: 'house', list: 'receipt', chart: 'chart-pie', more: 'ellipsis', back: 'chevron-left', chev: 'chevron-right', edit: 'pencil' };
+const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined); // sin lo heredado: una categoría puede llamarse "constructor"
 function glyph(name, sw = 1.9) {
-  const els = GLYPHS[name] || GLYPHS.tag;
+  const els = own(GLYPHS, name) || GLYPHS.tag;
   return svgEl('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, els.map(([t, a]) => svgEl(t, a)));
 }
 const icon = (name, sw = 2) => glyph(ICON_MAP[name] || name, name === 'more' ? 2.6 : sw);
@@ -80,11 +81,12 @@ const EMOJI_GLYPH = { '🏠': 'house', '🛒': 'shopping-cart', '📱': 'smartph
 const PICK_GLYPHS = ['shopping-cart', 'utensils', 'coffee', 'beer', 'bus', 'car-taxi-front', 'train-front', 'bike', 'fuel', 'plane', 'house', 'building-2', 'lightbulb', 'zap', 'droplets', 'flame', 'wifi', 'smartphone', 'tv',
   'pill', 'stethoscope', 'heart', 'scissors', 'sparkles', 'shirt', 'shopping-bag', 'store', 'gift', 'cake', 'party-popper', 'clapperboard', 'ticket', 'music', 'gamepad-2', 'dumbbell', 'book-open', 'graduation-cap',
   'baby', 'paw-print', 'dog', 'cat', 'tree-palm', 'umbrella', 'flower', 'glasses', 'laptop', 'wrench', 'hammer', 'briefcase', 'coins', 'hand-coins', 'banknote', 'receipt', 'landmark', 'tag', 'package'];
-const catGlyph = c => c?.glyph || CAT_GLYPH[norm(c?.name || '')] || EMOJI_GLYPH[c?.icon] || (c?.type === 'income' ? 'coins' : 'tag');
+const catGlyph = c => (own(GLYPHS, c?.glyph) && c.glyph) || own(CAT_GLYPH, norm(c?.name || '')) || own(EMOJI_GLYPH, c?.icon) || (c?.type === 'income' ? 'coins' : 'tag');
 const accGlyph = a => { const n = norm(a?.name || ''); return a?.kind === 'credit' ? 'credit-card' : a?.kind === 'invest' ? 'trending-up' : /yape|plin|tunki|bim/.test(n) ? 'smartphone'
   : /efectivo|cash|billetera/.test(n) ? 'banknote' : a?.currency === 'USD' ? 'dollar-sign' : /ahorro/.test(n) ? 'piggy-bank' : 'landmark'; };
 // Ficha de ícono: cuadro redondeado teñido con el color (de la categoría o cuenta)
-const tile = (g, color, cls = '') => { const el = h('span', { class: 'tile ' + cls }, glyph(g)); if (color) el.style.setProperty('--c', color); return el; };
+const safeColor = c => (typeof c === 'string' && /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\))$/i.test(c) ? c : 'var(--accent)'); // un archivo o el chat podrían traer cualquier texto
+const tile = (g, color, cls = '') => { const el = h('span', { class: 'tile ' + cls }, glyph(g)); if (color) el.style.setProperty('--c', safeColor(color)); return el; };
 // Ilustración para pantallas vacías: sol sobre el mar
 function emptyArt() {
   return svgEl('svg', { viewBox: '0 0 160 96', class: 'empty-art', 'aria-hidden': 'true' },
@@ -150,12 +152,15 @@ document.addEventListener('visibilitychange', () => {
   else {
     const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0; hiddenAt = null;
     if (st && away >= (st.settings.lockOnHideSeconds ?? 60)) lock();
+    if (cloud?.pendiente) cloud.push();
     document.body.classList.remove('shield');
   }
 });
+window.addEventListener('online', () => { if (cloud?.pendiente) cloud.push(); });
 window.addEventListener('pagehide', () => document.body.classList.add('shield'));
 window.addEventListener('pageshow', () => { if (!hiddenAt) document.body.classList.remove('shield'); });
 function lock(reason) {
+  if (!CLOUD || st?.lock || held?.lock) document.querySelectorAll('.modal, .toast').forEach(x => x.remove()); // un diálogo abierto no se queda encima del bloqueo
   if (ui.demo) { location.replace(location.pathname); return; }
   if (CLOUD) { if (!st?.lock && !held?.lock) return; held = st || held; clearTimeout(idleTimer); st = null; ui.stack = []; ui.tab = 'home'; root.replaceChildren(); cloudLock(reason); return; }
   clearTimeout(idleTimer); st = null; dek = null; ui.stack = []; ui.tab = 'home';
@@ -168,16 +173,25 @@ async function boot() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) registerSW();
   try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch {}
   if (new URLSearchParams(location.search).get('demo') === '1') {
+    const tema = new URLSearchParams(location.search).get('tema'); if (tema) demoTheme(tema === 'oscuro');
     const { demoState } = await import('./demo.js'); st = upgrade(demoState()); ui.demo = true; render(); return; // sin PIN, sin guardar
   }
   meta = await db.get('meta');
   if (meta) renderLock(); else renderWelcome();
 }
 
+// Solo en la demostración: ?demo=1&tema=oscuro (o claro) muestra ese tema aunque el teléfono tenga el otro, para revisarlo
+function demoTheme(dark) {
+  for (const sheet of document.styleSheets) for (const r of sheet.cssRules) if (/prefers-color-scheme: dark/.test(r.media?.mediaText || '')) r.media.mediaText = dark ? 'all' : 'not all';
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+}
+
 function pinInput(kind, attrs = {}) {
   return h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', class: 'pin',
     ...(kind === 'digits' ? { inputmode: 'numeric', pattern: '[0-9]*' } : {}), ...attrs });
 }
+const EASY = 'Ese PIN es muy fácil de adivinar. Elige otro.';
+const easyPin = p => /^(\d)\1+$/.test(p) || '01234567890123'.includes(p) || '98765432109876'.includes(p);
 function validPin(p, kind) { return kind === 'digits' ? /^\d{6,12}$/.test(p) : p.length >= 8; }
 
 function renderWelcome() {
@@ -194,7 +208,7 @@ function renderWelcome() {
   const create = btn('Crear mi bóveda', async () => {
     err.textContent = '';
     if (!validPin(p1.value, kind)) { err.textContent = kind === 'digits' ? 'Usa entre 6 y 12 dígitos.' : 'Usa al menos 8 caracteres.'; return; }
-    if (/^(\d)\1+$/.test(p1.value) || '0123456789012'.includes(p1.value) || '9876543210987'.includes(p1.value)) { err.textContent = 'Ese PIN es muy fácil de adivinar. Elige otro.'; return; }
+    if (easyPin(p1.value)) { err.textContent = EASY; return; }
     if (p1.value !== p2.value) { err.textContent = 'Los dos no coinciden.'; return; }
     create.disabled = true; create.textContent = 'Creando…';
     try {
@@ -223,6 +237,7 @@ function renderLock(reason) {
   const err = h('p', { class: 'err' }, reason || '');
   const go2 = btn('Abrir', unlock, 'primary block');
   async function unlock() {
+    if (go2.disabled) return; // un intento a la vez: varios Enter seguidos no se saltan la espera
     const a = (await db.get('attempts')) || { fails: 0, until: 0 };
     if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${Math.ceil((a.until - Date.now()) / 1000)} s.`; return; }
     if (!p.value) return;
@@ -253,8 +268,9 @@ function renderLock(reason) {
 // ================= Modo cuenta de Claude =================
 const logo = () => h('div', { class: 'logo' }, 'S/');
 const attemptsKey = 'mg-attempts';
-const getAttempts = () => { try { return JSON.parse(localStorage.getItem(attemptsKey)) || { fails: 0, until: 0 }; } catch { return { fails: 0, until: 0 }; } };
-const setAttempts = a => { try { localStorage.setItem(attemptsKey, JSON.stringify(a)); } catch {} };
+let attemptsMem = { fails: 0, until: 0 }; // si el navegador no deja guardar, al menos cuenta mientras la app está abierta
+const getAttempts = () => { try { const a = JSON.parse(localStorage.getItem(attemptsKey)); if (a && (a.fails || 0) >= attemptsMem.fails) return a; } catch {} return attemptsMem; };
+const setAttempts = a => { attemptsMem = { ...a }; try { localStorage.setItem(attemptsKey, JSON.stringify(a)); } catch {} };
 async function cloudBoot() {
   const msg = h('p', { class: 'muted' }, 'Abriendo tus datos…');
   root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, 'Mis Gastos'), msg));
@@ -264,8 +280,10 @@ async function cloudBoot() {
   let data;
   try { data = await cloud.load(); } catch (e) { clearTimeout(slow); console.error(e); msg.textContent = 'No pude leer tus datos ahora. Vuelve a abrir la app en un momento.'; return; }
   clearTimeout(slow);
-  cloud.onRemote = () => { if (!st) return; if (!ui.stack.length || ui.stack[ui.stack.length - 1].view === 'ask') render(); };
-  cloud.onError = e => toast(e?.code === 'quota_exceeded' ? 'La base de datos está llena: no se pudo guardar.' : 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.', 'bad');
+  const redrawIfIdle = () => { if (!st) return; if (!ui.stack.length || ui.stack[ui.stack.length - 1].view === 'ask') render(); else root.querySelector('.updbar.pend')?.remove(); };
+  cloud.onRemote = redrawIfIdle;
+  cloud.onError = e => { toast(e?.code === 'quota_exceeded' ? 'La base de datos está llena: no se pudo guardar.' : 'Sin conexión: tu cambio sigue aquí y se guardará solo.', 'bad'); redrawIfIdle(); };
+  cloud.onSaved = () => { toast('Ya quedó todo guardado'); redrawIfIdle(); };
   if (!data) return cloudWelcome();
   held = upgrade(data); cloud.attach(held); cloud.listen();
   if (held.lock) cloudLock(); else { st = held; held = null; resetIdle(); render(); }
@@ -277,12 +295,14 @@ function cloudWelcome() {
   const create = btn('Crear mi PIN y empezar', async () => {
     err.textContent = '';
     if (!validPin(p1.value, kind)) { err.textContent = 'Usa entre 6 y 12 dígitos.'; return; }
-    if (/^(\d)\1+$/.test(p1.value) || '0123456789012'.includes(p1.value) || '9876543210987'.includes(p1.value)) { err.textContent = 'Ese PIN es muy fácil de adivinar. Elige otro.'; return; }
+    if (easyPin(p1.value)) { err.textContent = EASY; return; }
     if (p1.value !== p2.value) { err.textContent = 'Los dos no coinciden.'; return; }
     create.disabled = true; create.textContent = 'Preparando…';
     try {
-      st = newState(); st.lock = await makeLock(p1.value, kind); p1.value = p2.value = '';
-      cloud.attach(st); cloud.listen(); await cloud.push(); resetIdle(); ui.tab = 'home'; render();
+      if (await cloud.load()) return cloudBoot(); // ya había datos (otro dispositivo, o la primera lectura llegó vacía): no se pisan
+      const nuevo = newState(); nuevo.lock = await makeLock(p1.value, kind); p1.value = p2.value = '';
+      cloud.attach(nuevo); if (!await cloud.push()) { cloud.attach(null); clearTimeout(cloud.timer); throw new Error('no se guardó'); }
+      cloud.listen(); st = nuevo; resetIdle(); ui.tab = 'home'; render();
       toast('Listo. Tu app está en tu cuenta de Claude.');
     } catch (e) { console.error(e); err.textContent = 'No se pudo guardar. Intenta de nuevo.'; create.disabled = false; create.textContent = 'Crear mi PIN y empezar'; }
   }, 'primary block');
@@ -300,6 +320,7 @@ function cloudLock(reason) {
   const err = h('p', { class: 'err' }, reason || '');
   const go2 = btn('Abrir', unlock, 'primary block');
   async function unlock() {
+    if (go2.disabled) return; // un intento a la vez: varios Enter seguidos no se saltan la espera
     const a = getAttempts();
     if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${Math.ceil((a.until - Date.now()) / 1000)} s.`; return; }
     if (!p.value) return;
@@ -323,7 +344,13 @@ function render() {
   if (!st) return;
   const top = ui.stack[ui.stack.length - 1];
   const name = top ? top.view : ui.tab;
-  const v = VIEWS[name](top ? top.params : {});
+  let v;
+  try { v = VIEWS[name](top ? top.params : {}); }
+  catch (e) { // un dato inesperado no debe dejar la app en blanco
+    console.error(e);
+    v = { title: 'Algo falló', body: [card(h('h2', null, 'No pude mostrar esta pantalla'), h('p', { class: 'muted small' }, 'Tus datos no se tocaron. Baja una copia y cuéntale a Claude qué pantalla abrías.'),
+      btn('Exportar todo (JSON) sin cifrar', () => downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json'), 'block'))] };
+  }
   // En las pestañas: título grande a la izquierda; dentro de una pantalla: título centrado con "Atrás"
   const header = top
     ? h('header', { class: 'top' }, h('button', { class: 'back', type: 'button', onclick: back, 'aria-label': 'Atrás' }, icon('back', 2.4)),
@@ -335,7 +362,7 @@ function render() {
         : h('button', { type: 'button', class: 'tab' + (ui.tab === k && !top ? ' on' : ''), onclick: () => tab(k) }, icon(ic, 1.9), h('span', null, l))));
   const key = name + ':' + ui.stack.length; const main = h('main', { class: 'content' + (key !== ui.lastKey ? ' enter' : '') }, v.body); ui.lastKey = key;
   root.replaceChildren(...[header, ui.demo ? h('div', { class: 'demo-bar' }, 'Demostración con datos inventados: nada se guarda.') : null, main,
-    v.bottom ? h('div', { class: 'savebar' }, v.bottom) : tabs, updateBar()].filter(Boolean));
+    v.bottom ? h('div', { class: 'savebar' }, v.bottom) : tabs, pendingBar(), updateBar()].filter(Boolean));
   if (v.focus) try { v.focus.focus({ preventScroll: true }); } catch {}
 }
 
@@ -360,7 +387,7 @@ function txRow(t) {
 // Saldo neto por persona: si Ana te debe 905 y tú le debes 14, Ana te debe 891 (como en su mensaje de WhatsApp).
 function netTotals(people) { let owed = 0, iOwe = 0; for (const p of people) { const n = p.owedToMe - p.iOwe; if (n > 0) owed += n; else iOwe -= n; } return { owed, iOwe }; }
 function shareBar(f) { const b = h('span', { class: 'lbar' }, h('i')); b.firstChild.style.width = Math.max(2, Math.round(f * 100)) + '%'; return b; }
-function colorize(el, color) { el.style.setProperty('--c', color); return el; }
+function colorize(el, color) { el.style.setProperty('--c', safeColor(color)); return el; }
 
 const askBar = () => h('button', { type: 'button', class: 'askbar', onclick: () => go('ask') }, tile('sparkles', '#7A5C99'), h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, 'Pídele a Claude'), h('span', { class: 'tx-s' }, '"Gasté 20 en taxi" o "¿en qué gasté más?"')), chev());
 VIEWS.home = () => {
@@ -374,6 +401,7 @@ VIEWS.home = () => {
   const people = peopleBalances(st); const { owed, iOwe } = netTotals(people);
   const lastB = st.settings.lastBackupAt ? (Date.now() - new Date(st.settings.lastBackupAt)) / 864e5 : Infinity;
   const body = [];
+  if (cloud?.ilegibles) body.push(h('div', { class: 'note warn small' }, `${cloud.ilegibles === 1 ? 'Hay 1 registro que no se puede leer y no está' : `Hay ${cloud.ilegibles} registros que no se pueden leer y no están`} en tus totales. Pídele a Claude en el chat que lo revise.`));
   if (!CLOUD && !isStandalone()) body.push(h('div', { class: 'note warn small' }, 'Instálala: en Safari toca Compartir → "Agregar a pantalla de inicio".'));
   if (!st.txns.length) {
     body.push(card(h('h2', null, 'Empieza aquí'),
@@ -509,6 +537,8 @@ VIEWS.edit = (p) => {
   const rec = p.recurring ? byId(st.recurring, p.recurring) : null;
   const linked = editing ? st.debts.filter(d => d.txnId === editing.id) : [];
   const linkedPaid = linked.some(d => (d.payments || []).length);
+  // Si el movimiento salda o crea una deuda, cambiar solo su monto dejaría la deuda descuadrada
+  const fixedAmount = !!editing && ((linked.length && !editing.split) || st.debts.some(d => (d.payments || []).some(pm => pm.txnId === editing.id)));
   // estado del formulario (se conserva entre re-render del mismo formulario)
   const F = p._f ||= editing ? {
     type: editing.type, amount: centsToInput(editing.amount), toAmount: editing.toAmount != null ? centsToInput(editing.toAmount) : '', categoryId: editing.categoryId, accountId: editing.accountId, toAccountId: editing.toAccountId,
@@ -522,14 +552,14 @@ VIEWS.edit = (p) => {
   const special = editing && !['expense', 'income', 'transfer'].includes(editing.type);
   const rerender = () => render();
   const typeSeg = h('div', { class: 'seg' }, [['expense', 'Gasto'], ['income', 'Ingreso'], ['transfer', 'Transferencia']].map(([k, l]) =>
-    h('button', { type: 'button', class: F.type === k ? 'on' : '', disabled: special || (linked.length && k !== 'expense'), onclick: () => { F.type = k; F.categoryId = ''; rerender(); } }, l)));
+    h('button', { type: 'button', class: F.type === k ? 'on' : '', disabled: special || (fixedAmount && k !== editing.type) || (linked.length && k !== 'expense'), onclick: () => { F.type = k; F.categoryId = ''; rerender(); } }, l)));
   const fromCur = curOf(F.accountId), toCur = F.type === 'transfer' && F.toAccountId ? curOf(F.toAccountId) : fromCur;
   const fx = F.type === 'transfer' && F.toAccountId && fromCur !== toCur;
   const toAmt = fx ? h('input', { inputmode: 'decimal', value: F.toAmount || '', placeholder: '0.00', oninput: e => { F.toAmount = e.target.value; fxInfo(); } }) : null;
   const fxOut = h('small', { class: 'hint' });
   function fxInfo() { if (!fx) return; const a = parseAmount(F.amount), b = parseAmount(F.toAmount);
     fxOut.textContent = a && b ? `Tipo de cambio: S/ ${(fromCur === 'USD' ? b / a : a / b).toFixed(3)} por dólar` : usdRate(st) ? `Referencia: S/ ${usdRate(st)} por dólar` : ''; }
-  const amt = h('input', { class: 'amount', inputmode: 'decimal', placeholder: '0.00', value: F.amount, 'aria-label': 'Monto', oninput: e => { F.amount = e.target.value; updMine(); fxInfo();
+  const amt = h('input', { class: 'amount', inputmode: 'decimal', placeholder: '0.00', value: F.amount, disabled: fixedAmount, 'aria-label': 'Monto', oninput: e => { F.amount = e.target.value; updMine(); fxInfo();
     if (fx && toAmt && !F._toTouched && usdRate(st)) { const a = parseAmount(F.amount); if (a) { toAmt.value = F.toAmount = centsToInput(fromCur === 'USD' ? Math.round(a * usdRate(st)) : Math.round(a / usdRate(st))); fxInfo(); } } } });
   if (toAmt) toAmt.addEventListener('input', () => { F._toTouched = true; });
   const usage = {}; const since = monthKey(shiftMonth(monthKey(today()), -4)) + '-01';
@@ -615,7 +645,7 @@ VIEWS.edit = (p) => {
     const data = { type: F.type, amount, date: F.date, accountId: F.accountId, note: F.note.trim() };
     if (F.type === 'transfer') { data.toAccountId = F.toAccountId; data.categoryId = undefined; data.toAmount = fx ? toAmount : undefined; data.rate = fx ? (fromCur === 'USD' ? toAmount / amount : amount / toAmount) : undefined; }
     else if (!special) { data.categoryId = F.categoryId; data.toAccountId = undefined; data.toAmount = undefined; data.rate = fromCur === 'USD' ? (editing?.rate && editing.accountId === F.accountId ? editing.rate : usdRate(st)) : undefined; }
-    if (fx && data.rate) st.settings.usdRate = Math.round(data.rate * 1000) / 1000;
+    if (fx && data.rate && !editing) st.settings.usdRate = Math.round(data.rate * 1000) / 1000;
     let t;
     if (editing) { t = editing; Object.assign(t, data); for (const k of Object.keys(t)) if (t[k] === undefined) delete t[k]; t.updatedAt = new Date().toISOString(); }
     else { t = addTxn(st, { ...data, source: rec ? 'fijo' : 'manual' }); for (const k of Object.keys(t)) if (t[k] === undefined) delete t[k]; }
@@ -639,12 +669,14 @@ VIEWS.edit = (p) => {
     const extra = linked.length ? ' También se borrarán sus divisiones pendientes.' : '';
     if (!await confirmBox('¿Borrar este movimiento?' + extra)) return;
     st.txns = st.txns.filter(t => t.id !== editing.id); st.debts = st.debts.filter(d => d.txnId !== editing.id);
-    for (const d of st.debts) d.payments = (d.payments || []).filter(pm => pm.txnId !== editing.id);
+    for (const d of st.debts) if ((d.payments || []).some(pm => pm.txnId === editing.id)) d.payments = d.payments.filter(pm => pm.txnId !== editing.id);
+    for (const pl of st.plans) for (const [i, x] of Object.entries(pl.paid || {})) if (x?.txnId === editing.id) delete pl.paid[i]; // la cuota vuelve a estar pendiente
     ui.stack.pop(); commit('Movimiento borrado');
   }
   return { title: editing ? 'Editar' : rec ? 'Confirmar gasto fijo' : 'Registrar', body: [
     special ? h('div', { class: 'note' }, `${TYPES[editing.type].label}. Se creó desde Divisiones; aquí puedes cambiar fecha, cuenta o nota.`) : typeSeg,
     h('div', { class: 'curlbl' }, fromCur === 'USD' ? 'US$ · dólares' : 'S/ · soles'), amt,
+    fixedAmount ? h('p', { class: 'muted small center' }, 'El monto está unido a una cuenta con otra persona. Para cambiarlo, bórralo y regístralo de nuevo.') : null,
     cats ? h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, 'Categoría'), cats) : null, freq,
     h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, F.type === 'transfer' ? 'Desde' : 'Cuenta'), accPick),
     toPick ? h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, 'Hacia'), toPick) : null,
@@ -671,7 +703,7 @@ VIEWS.reports = () => {
     const pm = shiftMonth(mk, -1), lim = `${pm}-${today().slice(8)}`; prev = 0;
     for (const t of st.txns) if (monthKey(t.date) === pm && t.date <= lim && t.type === kind) prev += toPEN(st, t, kind === 'expense' ? countedAmount(t) : t.amount);
   }
-  const slices = Object.entries(byCat).map(([id, v]) => { const c = byId(st.categories, id); return { id, value: v, color: c?.color || '#999', name: c?.name || 'Sin categoría', glyph: catGlyph(c) }; }).sort((a, b) => b.value - a.value);
+  const slices = Object.entries(byCat).map(([id, v]) => { const c = byId(st.categories, id); return { id, value: v, color: c ? safeColor(c.color) : '#999', name: c?.name || 'Sin categoría', glyph: catGlyph(c) }; }).sort((a, b) => b.value - a.value);
   const months = Array.from({ length: 12 }, (_, i) => shiftMonth(mk, i - 11)).map(m => { const t = monthTotals(st, m); return { mk: m, exp: t.exp, inc: t.inc }; });
   const avg3 = (() => { const ms = [1, 2, 3].map(i => monthTotals(st, shiftMonth(mk, -i)).exp); return Math.round(ms.reduce((a, b) => a + b, 0) / 3); })();
   const isCur = mk === monthKey(today());
@@ -725,7 +757,7 @@ VIEWS.more = () => {
       item('download', '#A0715A', 'Importar historial', 'import', 'Desde Monefy o desde esta app (CSV)')),
     h('h2', { class: 'sec' }, 'App'),
     h('div', { class: 'menu' },
-      item('shield-check', '#12262E', 'Seguridad', 'security', 'PIN, bloqueo automático, borrar datos'),
+      item('shield-check', 'var(--text)', 'Seguridad', 'security', 'PIN, bloqueo automático, borrar datos'),
       item('info', '#6C7A80', 'Cómo funciona', 'about')),
     h('p', { class: 'muted small center' }, `Mis Gastos ${APP_VERSION}`)] };
 };
@@ -768,7 +800,7 @@ VIEWS.accounts = () => {
 function rateCard() {
   const inp = h('input', { inputmode: 'decimal', value: usdRate(st) ? String(usdRate(st)) : '', placeholder: 'Ej: 3.75' });
   inp.addEventListener('change', () => { const v = Number(inp.value.replace(',', '.')); if (!(v > 0.5 && v < 50)) { toast('Tipo de cambio inválido', 'bad'); return; } st.settings.usdRate = Math.round(v * 1000) / 1000; commit('Tipo de cambio guardado'); });
-  return card(h('div', { class: 'brow' }, h('div', null, h('div', null, 'Tipo de cambio'), h('small', { class: 'muted' }, 'Soles por 1 dólar. Lo pones tú; se usa para los totales en soles.')), inp),
+  return card(h('div', { class: 'brow' }, h('div', null, h('div', null, 'Tipo de cambio'), h('small', { class: 'muted' }, CLOUD ? 'Soles por 1 dólar. Claude lo actualiza cada mañana; también puedes cambiarlo tú.' : 'Soles por 1 dólar. Lo pones tú; se usa para los totales en soles.')), inp),
     !usdRate(st) ? h('p', { class: 'warn-t small' }, 'Pon el tipo de cambio para que tus dólares cuenten en los totales.') : null);
 }
 VIEWS.accountEdit = (p) => {
@@ -804,7 +836,7 @@ VIEWS.accountEdit = (p) => {
     btn('Guardar', () => {
       const n = name.value.trim();
       if (!n) return (err.textContent = 'Ponle un nombre.');
-      if (/\d{8,}/.test(n.replace(/[\s-]/g, ''))) return (err.textContent = 'Parece un número de cuenta o tarjeta. Usa solo un nombre.');
+      if (looksLikeNumber(n)) return (err.textContent = 'Parece un número de cuenta o tarjeta. Usa solo un nombre.');
       if (st.accounts.some(x => x !== a && !x.archived && norm(x.name) === norm(n))) return (err.textContent = 'Ya tienes una cuenta con ese nombre.');
       const acc = a || { id: uid(), initial: 0, createdAt: new Date().toISOString() };
       Object.assign(acc, { name: n, color: F.color });
@@ -980,11 +1012,11 @@ VIEWS.debtNew = (p) => {
   const err = h('p', { class: 'err' });
   const opts = h('div');
   const radio = (val, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'mv', checked: F.moved === val, onchange: () => { F.moved = val; drawOpts(); } }), ' ' + label);
-  const drawOpts = () => opts.replaceChildren(
+  const drawOpts = () => opts.replaceChildren(h('div', null,
     h('div', { class: 'seg' }, [['owed_to_me', 'Me debe'], ['i_owe', 'Le debo']].map(([k, l]) => h('button', { type: 'button', class: F.dir === k ? 'on' : '', onclick: () => { F.dir = k; drawOpts(); } }, l))),
     F.dir === 'owed_to_me' ? [radio(false, 'Ya me debía (no toca mis cuentas)'), radio(true, 'Le presto ahora, sale de una de mis cuentas'),
       F.moved ? field('Sale de', select(penAccs().map(a => [a.id, a.name]), F.acc, v => { F.acc = v; })) : null]
-      : field('¿En qué fue? (opcional)', select([['', 'No es un gasto mío (solo le devolveré)'], ...activeCats('expense').map(c => [c.id, c.name])], F.catId, v => { F.catId = v; }), 'Si alguien pagó algo tuyo (un taxi, una entrada), elige la categoría: cuando lo saldes se registra como tu gasto.'));
+      : field('¿En qué fue? (opcional)', select([['', 'No es un gasto mío (solo le devolveré)'], ...activeCats('expense').map(c => [c.id, c.name])], F.catId, v => { F.catId = v; }), 'Si alguien pagó algo tuyo (un taxi, una entrada), elige la categoría: cuando lo saldes se registra como tu gasto.')));
   drawOpts();
   return { title: 'Registrar deuda', body: [opts, field('Persona', person), h('datalist', { id: 'people-dl2' }, knownPeople(st).map(n => h('option', { value: n }))),
     field('Monto', amt), field('Nota', note), field('Fecha', date), err,
@@ -1276,6 +1308,7 @@ VIEWS.categoryEdit = (p) => {
         for (const t of st.txns) if (t.categoryId === c.id) t.categoryId = to.id;
         for (const r of st.recurring) if (r.categoryId === c.id) r.categoryId = to.id;
         for (const d of st.debts) if (d.categoryId === c.id) d.categoryId = to.id;
+        for (const pl of st.plans) if (pl.categoryId === c.id) pl.categoryId = to.id;
         if (st.budgets[c.id]) { st.budgets[to.id] = (st.budgets[to.id] || 0) + st.budgets[c.id]; delete st.budgets[c.id]; }
         st.categories = st.categories.filter(x => x !== c);
         ui.stack.pop(); commit(`Unida con ${to.name}`);
@@ -1291,11 +1324,11 @@ VIEWS.categoryEdit = (p) => {
 // ================= Importar Monefy =================
 function undoBox() {
   const lb = st.settings.lastBatch; if (!lb) return null;
-  const n = st.txns.filter(t => t.batch === lb.id).length; if (!n) return null;
-  return h('div', { class: 'note' }, `Última carga: ${n} movimientos (${lb.label}). `, btn('Deshacer', async () => {
-    if (!await confirmBox(`¿Quitar los ${n} movimientos de esa carga?`)) return;
+  const n = st.txns.filter(t => t.batch === lb.id).length + st.debts.filter(d => d.batch === lb.id && !(d.payments || []).length).length; if (!n) return null;
+  return h('div', { class: 'note' }, `Última carga: ${n} registros (${lb.label}). `, btn('Deshacer', async () => {
+    if (!await confirmBox(`¿Quitar los ${n} registros de esa carga?`)) return;
     const ids = new Set(st.txns.filter(t => t.batch === lb.id).map(t => t.id));
-    st.txns = st.txns.filter(t => !ids.has(t.id)); st.debts = st.debts.filter(d => !ids.has(d.txnId));
+    st.txns = st.txns.filter(t => !ids.has(t.id)); st.debts = st.debts.filter(d => !ids.has(d.txnId) && !(d.batch === lb.id && !(d.payments || []).length));
     delete st.settings.lastBatch; commit('Carga deshecha');
   }, 'small'));
 }
@@ -1428,14 +1461,14 @@ VIEWS.paste = (p) => {
     const ok = parsed.items.filter(i => i.ok);
     body.push(card(h('h2', null, `${ok.length} listo${ok.length === 1 ? '' : 's'} para guardar`),
       parsed.items.map(it => h('div', { class: 'pv ' + (it.ok ? 'ok' : 'bad') },
-        it.ok ? h('div', null, h('strong', null, it.txn.type === 'transfer' ? `Transferencia ${money(it.txn.amount)}` : `${it.txn.type === 'income' ? '+' : '−'}${money(it.txn.amount)} · ${it.txn.cat}`),
+        it.ok ? h('div', null, h('strong', null, it.txn.person ? `${it.txn.type === 'owed' ? 'Te debe' : 'Le debes a'} ${it.txn.person}: ${money(it.txn.amount)}` : it.txn.type === 'transfer' ? `Transferencia ${money(it.txn.amount)}` : `${it.txn.type === 'income' ? '+' : '−'}${money(it.txn.amount)} · ${it.txn.cat}`),
           h('div', { class: 'muted small' }, [shortDate(it.txn.date), it.txn.type === 'transfer' ? `${it.txn.from} → ${it.txn.to}` : it.txn.acc, it.txn.note, it.txn.split ? `tu parte ${money(it.txn.split.mine)}, te deben ${it.txn.split.people.map(x => `${x.person} ${money(x.amount)}`).join(', ')}` : ''].filter(Boolean).join(' · ')))
           : h('div', null, h('strong', null, `Línea ${it.n}: ${it.error}`), h('div', { class: 'muted small mono' }, it.raw)))),
       parsed.newCats.length ? h('p', { class: 'warn-t small' }, 'Se crearán categorías nuevas: ' + parsed.newCats.join(', ') + '. Si es un error de escritura, corrígelo arriba.') : null,
       parsed.newAccs.length ? h('p', { class: 'warn-t small' }, 'Se crearán cuentas nuevas: ' + parsed.newAccs.join(', ') + '.') : null,
       ok.length ? btn(`Guardar ${ok.length}`, () => {
         const r = applyPaste(st, parsed); st.settings.lastBatch = { id: r.batch, label: 'pegado ' + shortDate(today()) };
-        save(); toast(`Guardados ${r.n} movimientos`); ui.stack.pop(); render();
+        save(); toast(`Guardados ${r.n} registros`); ui.stack.pop(); render();
       }, 'primary block') : null));
   }
   if (!CLOUD && !parsed) body.push(card(h('h2', null, 'Primera vez con una IA'),
@@ -1458,7 +1491,7 @@ VIEWS.backup = (p) => {
     card(h('h2', null, 'Traer datos de la app del iPhone'), h('p', { class: 'muted small' }, 'Abre el respaldo cifrado que hiciste en la app del iPhone (con su contraseña) o un archivo de "Exportar todo (JSON)". Reemplaza lo que hay aquí.'),
       btn('Restaurar un respaldo', () => go('restore'), 'block'),
       h('p', { class: 'muted small' }, 'También puedes importar el CSV de Monefy o el CSV que exporta esta app desde Más → Importar; los repetidos se saltan solos.')),
-    card(h('h2', null, 'Respaldo cifrado (opcional)'), h('p', { class: 'muted small' }, 'Un archivo protegido con contraseña, por si quieres una copia fuera de Claude.'),
+    card(h('h2', null, 'Respaldo cifrado (opcional)'), h('p', { class: 'muted small' }, 'Un archivo protegido con contraseña, por si quieres una copia fuera de Claude. Usa una frase larga, como cuatro palabras al azar, y no tu PIN. Si la olvidas, el respaldo no sirve.'),
       ...(() => {
         const q1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Contraseña del respaldo' }), q2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repítela' }); const e2 = h('p', { class: 'err' });
         if (p._backup) return [btn('Guardar archivo de respaldo', async () => { if (await downloadFile(`mis-gastos-respaldo-${today()}.json`, p._backup, 'application/json')) { delete p._backup; st.settings.lastBackupAt = new Date().toISOString(); commit('Respaldo guardado'); } }, 'primary block')];
@@ -1485,7 +1518,7 @@ VIEWS.backup = (p) => {
     }, 'primary block')) : null;
   return { title: 'Respaldo', body: [
     card(h('h2', null, 'Respaldo cifrado'),
-      h('p', { class: 'muted small' }, 'Es la única forma de no perder tus datos si cambias o pierdes el teléfono. El archivo está cifrado: sin la contraseña nadie puede leerlo. Puede ser tu PIN, pero una frase larga es más segura. Si la olvidas, el respaldo no sirve.'),
+      h('p', { class: 'muted small' }, 'Es la única forma de no perder tus datos si cambias o pierdes el teléfono. El archivo está cifrado: sin la contraseña nadie puede leerlo. No uses tu PIN: el archivo sale del teléfono y un PIN se adivina probando. Mejor una frase larga, como cuatro palabras al azar. Si la olvidas, el respaldo no sirve.'),
       st.settings.lastBackupAt ? h('p', { class: 'small' }, `Último respaldo: ${shortDate(st.settings.lastBackupAt.slice(0, 10))}`) : h('p', { class: 'small warn-t' }, 'Aún no tienes ningún respaldo.'),
       ready || [p1, p2, err, make],
       field('Recordarme hacer respaldo cada', select([[7, '7 días'], [14, '14 días'], [30, '30 días']], st.settings.backupEveryDays || 7, v => { st.settings.backupEveryDays = +v; commit('Guardado'); }))),
@@ -1495,23 +1528,25 @@ VIEWS.backup = (p) => {
       btn('Exportar todo (JSON) sin cifrar', () => downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json'), 'block'),
       btn('Exportar CSV sin cifrar', () => downloadFile(`mis-gastos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block'))] };
 };
+function usable(x) { const mal = problemIn(x.state); if (mal) throw new Error(`El archivo está dañado (${mal}): no se cambió nada.`); return x; }
 VIEWS.restore = (p) => {
   const pw = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Contraseña del respaldo' });
   const err = h('p', { class: 'err' });
   const info = p._file ? h('p', null, `Archivo: ${p._file.name}`) : null;
   return { title: 'Restaurar', body: [
     h('p', { class: 'muted' }, 'Sirve el respaldo cifrado (te pide su contraseña) o el archivo de "Exportar todo (JSON)". Reemplaza lo que hay aquí.'),
-    btn(p._file ? 'Elegir otro archivo' : 'Elegir archivo', async () => { const f = await readFile('.json,application/json'); if (f) { p._file = f; delete p._open; try { const x = readExport(f.text); if (x) p._open = x; render(); } catch (e) { delete p._file; render(); toast(e.message, 'bad'); } } }, p._file ? 'block' : 'primary block'),
+    btn(p._file ? 'Elegir otro archivo' : 'Elegir archivo', async () => { const f = await readFile('.json,application/json'); if (f) { p._file = f; delete p._open; try { const x = readExport(f.text); if (x) p._open = usable(x); render(); } catch (e) { delete p._file; render(); toast(e.message, 'bad'); } } }, p._file ? 'block' : 'primary block'),
     info, p._file && !p._open ? [pw, err, btn('Abrir respaldo', async () => {
       err.textContent = '';
-      try { p._open = await openBackup(pw.value, p._file.text); pw.value = ''; render(); } catch (e) { err.textContent = e.message; }
+      try { p._open = usable(await openBackup(pw.value, p._file.text)); pw.value = ''; render(); } catch (e) { err.textContent = e.message; }
     }, 'primary block')] : null,
     p._open ? card(h('h2', null, 'Contenido'), h('p', null, `Creado el ${shortDate(p._open.createdAt.slice(0, 10))}: ${p._open.state.txns?.length || 0} movimientos, ${p._open.state.accounts?.length || 0} cuentas.`),
       h('p', { class: 'warn-t' }, `Se reemplazarán tus ${st.txns.length} movimientos actuales.`),
       btn('Reemplazar con este respaldo', async () => {
         if (!await confirmBox('¿Reemplazar todos tus datos actuales?')) return;
-        const s2 = p._open.state; if (!s2 || !Array.isArray(s2.txns) || !Array.isArray(s2.accounts)) { toast('Respaldo inválido', 'bad'); return; }
-        const keepLock = st.lock; st = upgrade(s2); if (CLOUD) st.lock = keepLock; ui.stack = []; ui.tab = 'home'; commit(CLOUD ? 'Respaldo restaurado: guardando en tu cuenta…' : 'Respaldo restaurado');
+        const { lock: _otro, ...s2 } = p._open.state; const keepLock = st.lock; st = upgrade(s2); if (CLOUD && keepLock) st.lock = keepLock; ui.stack = []; ui.tab = 'home';
+        commit(CLOUD ? 'Guardando el respaldo en tu cuenta. No cierres la app…' : 'Respaldo restaurado');
+        if (CLOUD) saveChain.then(ok => { if (ok) toast('Listo: el respaldo quedó guardado completo'); });
       }, 'danger block')) : null] };
 };
 
@@ -1523,6 +1558,7 @@ VIEWS.security = () => {
     const ch = btn('Cambiar PIN', async () => {
       err.textContent = '';
       if (!validPin(n1.value, 'digits')) return (err.textContent = 'Usa entre 6 y 12 dígitos.');
+      if (easyPin(n1.value)) return (err.textContent = EASY);
       if (n1.value !== n2.value) return (err.textContent = 'No coinciden.');
       ch.disabled = true;
       if (!(await checkLock(o.value, st.lock))) { err.textContent = 'El PIN actual no es correcto.'; ch.disabled = false; return; }
@@ -1536,7 +1572,7 @@ VIEWS.security = () => {
       card(h('h2', null, 'Cambiar PIN'), o, n1, n2, err, ch),
       card(h('h2', null, 'Cómo se protegen tus datos'), h('ul', { class: 'facts small' },
         h('li', null, 'Viven en la base de datos de esta app, dentro de tu cuenta de Claude, en un espacio privado: solo tú (y Claude cuando trabaja para ti) puede leerlo.'),
-        h('li', null, 'El PIN protege la entrada en cada dispositivo, pero no cifra los datos: así Claude puede leerlos para registrar y analizar contigo.'),
+        h('li', null, 'El PIN protege esta pantalla, no tu cuenta: quien abra Claude en tu teléfono puede preguntarle por tus datos en el chat. Lo que de verdad los cuida es el bloqueo del teléfono y la seguridad de tu cuenta de Claude.'),
         h('li', null, 'Nunca guardes números de tarjeta, de cuenta ni claves: la app solo usa nombres y saldos.'),
         h('li', null, 'Tras 5 PIN incorrectos, hay que esperar cada vez más.'),
         h('li', null, 'Puedes exportar todo en JSON o CSV cuando quieras (Más → Respaldo y exportar).'))),
@@ -1544,16 +1580,19 @@ VIEWS.security = () => {
         conf, btn('Borrar todo', async () => {
           if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
           if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
-          await cloud.wipe(); st = null; cloudWelcome();
+          try { await cloud.wipe(); st = null; cloudWelcome(); }
+          catch (e) { console.error(e); st = null; toast('No se pudo borrar todo. Revisa tu conexión e inténtalo otra vez.', 'bad'); cloudBoot(); }
         }, 'danger block'))] };
   }
-  const kind = meta.pinKind || 'digits';
+  const kind = meta?.pinKind || 'digits';
   const o = pinInput(kind, { placeholder: 'PIN actual' }); let nk = kind;
   const n1 = pinInput(kind, { placeholder: 'Nuevo' }), n2 = pinInput(kind, { placeholder: 'Repite el nuevo' });
   const err = h('p', { class: 'err' });
+  const inDemo = () => ui.demo && !toast('Es una demostración: aquí no se cambia nada.'); // la bóveda de verdad vive en el mismo teléfono
   const ch = btn('Cambiar PIN', async () => {
-    err.textContent = '';
+    err.textContent = ''; if (inDemo()) return;
     if (!validPin(n1.value, nk)) return (err.textContent = nk === 'digits' ? 'Usa entre 6 y 12 dígitos.' : 'Usa al menos 8 caracteres.');
+    if (easyPin(n1.value)) return (err.textContent = EASY);
     if (n1.value !== n2.value) return (err.textContent = 'No coinciden.');
     ch.disabled = true;
     try {
@@ -1581,9 +1620,10 @@ VIEWS.security = () => {
       h('li', null, 'No hay servidor: nada sale del teléfono, y la app tiene bloqueada cualquier conexión externa.'),
       h('li', null, 'Tras 5 PIN incorrectos, hay que esperar cada vez más.'),
       h('li', null, 'Al salir de la app se tapa la pantalla para que no se vea en el selector de apps.'),
-      h('li', null, 'Un PIN más largo (8 o más dígitos) es más difícil de adivinar si alguien copiara tu teléfono.'))),
+      h('li', null, 'Si alguien copiara los datos de tu teléfono, un PIN de solo números se podría adivinar probando. Contra eso protege una contraseña con letras (arriba, en Cambiar PIN).'))),
     card(h('h2', { class: 'neg' }, 'Borrar todo de este teléfono'), h('p', { class: 'muted small' }, 'Elimina la bóveda y todos tus movimientos. No se puede deshacer; si no tienes respaldo, se pierden para siempre.'),
       conf, btn('Borrar todo', async () => {
+        if (inDemo()) return;
         if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
         if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
         await saveChain; await db.wipe(); st = null; dek = null; meta = null; renderWelcome();
@@ -1601,6 +1641,10 @@ VIEWS.about = () => CLOUD ? { title: 'Cómo funciona', body: [card(
 
 // ================= Actualizaciones (service worker) =================
 let waitingSW = null;
+function pendingBar() {
+  if (!cloud?.pendiente || ui.stack.length) return null;
+  return h('div', { class: 'updbar pend', role: 'status' }, 'Hay cambios sin guardar. No cierres la app.', btn('Reintentar', () => cloud.push(), 'small primary'));
+}
 function updateBar() {
   if (!waitingSW) return null;
   return h('div', { class: 'updbar' }, 'Hay una versión nueva', btn('Actualizar', () => { waitingSW.postMessage('skipWaiting'); }, 'small primary'));

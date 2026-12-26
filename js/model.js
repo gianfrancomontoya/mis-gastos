@@ -17,7 +17,7 @@ const ICONS = {
   regalos: '🎁', restaurante: '🍽️', ropa: '👕', salud: '💊', taxi: '🚕', transporte: '🚌', viajes: '✈️', educacion: '📚',
   servicios: '💡', otros: '📦', sueldo: '💼', 'trabajos extra': '🧾', 'regalos recibidos': '🎉', 'otros ingresos': '💰', ventas: '🏷️',
 };
-export function guessIcon(name, type) { return ICONS[norm(name)] || (type === 'income' ? '💰' : '🏷️'); }
+export function guessIcon(name, type) { const k = norm(name); return (Object.prototype.hasOwnProperty.call(ICONS, k) && ICONS[k]) || (type === 'income' ? '💰' : '🏷️'); }
 
 export function newState() {
   const st = { v: 1, accounts: [], categories: [], txns: [], debts: [], budgets: {}, recurring: [], dismissedRecurring: [],
@@ -31,13 +31,51 @@ export function newState() {
   return st;
 }
 
-// Migraciones futuras van aquí
+// Migraciones futuras van aquí. También corrige ajustes imposibles (un archivo dañado o algo mal escrito desde el chat):
+// con un bloqueo de 0 o de mil millones de minutos la app se cerraría al instante, siempre.
 export function upgrade(st) {
   st.dismissedRecurring ||= []; st.debts ||= []; st.recurring ||= []; st.budgets ||= {}; st.plans ||= []; st.goals ||= [];
-  st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, ...(st.settings || {}) };
+  const s = st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, ...(st.settings || {}) };
+  const between = (k, lo, hi, def) => { if (!(typeof s[k] === 'number' && s[k] >= lo && s[k] <= hi)) s[k] = def; };
+  between('lockMinutes', 1, 60, 5); between('lockOnHideSeconds', 0, 3600, 60); between('backupEveryDays', 1, 90, 7);
+  if (s.usdRate != null) between('usdRate', 0.5, 50, null);
+  if (s.lastBackupAt && Number.isNaN(Date.parse(s.lastBackupAt))) s.lastBackupAt = null;
   return st;
 }
 
+// ---------- ¿Se puede leer? ----------
+// La app no debe caerse por un registro mal formado: lo que no pasa por aquí no se muestra ni se suma, y tampoco se borra.
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const textOrNone = v => v === undefined || v === null || typeof v === 'string';
+const amountOk = v => typeof v === 'number' && Number.isFinite(v);
+export function legible(kind, x) {
+  if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || !DATE.test(x.date) || !amountOk(x.amount) || !textOrNone(x.note) || !textOrNone(x.createdAt)) return false;
+  if (kind === 'debts') return typeof x.person === 'string' && !!x.person.trim() && (x.payments == null || (Array.isArray(x.payments) && x.payments.every(p => p && amountOk(p.amount))));
+  return Object.prototype.hasOwnProperty.call(TYPES, x.type) && (x.split == null || amountOk(x.split.mine)) && (x.toAmount == null || amountOk(x.toAmount));
+}
+// Revisa un archivo entero antes de reemplazar los datos. Devuelve qué está mal, o null si todo se puede usar.
+// Solo rechaza lo que la app no podría mostrar: un respaldo con un detalle raro es mejor que ninguno.
+export function problemIn(st) {
+  if (!st || typeof st !== 'object') return 'no trae datos';
+  const list = k => (st[k] == null ? [] : st[k]);
+  for (const k of ['txns', 'accounts', 'categories']) if (!Array.isArray(st[k])) return 'faltan partes';
+  for (const k of ['debts', 'recurring', 'dismissedRecurring', 'plans', 'goals']) if (!Array.isArray(list(k))) return 'faltan partes';
+  const named = x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && typeof x.name === 'string';
+  const optional = v => v == null || amountOk(v);
+  if (!st.txns.every(t => legible('txns', t))) return 'hay movimientos que no se pueden leer';
+  if (!list('debts').every(d => legible('debts', d))) return 'hay deudas que no se pueden leer';
+  if (!st.accounts.every(a => named(a) && optional(a.initial) && (a.holdings == null || (Array.isArray(a.holdings) && a.holdings.every(x => named(x) && optional(x.value) && optional(x.invested)))))) return 'hay cuentas que no se pueden leer';
+  if (!st.categories.every(c => named(c) && ['expense', 'income'].includes(c.type))) return 'hay categorías que no se pueden leer';
+  if (!list('recurring').every(r => named(r) && amountOk(r.amount))) return 'hay gastos fijos que no se pueden leer';
+  if (!list('plans').every(p => named(p) && Number.isInteger(p.n) && p.n >= 1 && p.n <= 600 && amountOk(p.per) && optional(p.lastPer) && DATE.test(p.firstDate))) return 'hay cuotas que no se pueden leer';
+  if (!list('goals').every(g => named(g) && amountOk(g.target) && textOrNone(g.deadline) && (g.entries == null || (Array.isArray(g.entries) && g.entries.every(e => e && amountOk(e.amount) && DATE.test(e.date)))))) return 'hay metas que no se pueden leer';
+  if (Object.values(st.budgets || {}).some(v => !optional(v))) return 'hay presupuestos que no se pueden leer';
+  for (const k of ['txns', 'debts', 'accounts', 'categories']) if (new Set(list(k).map(x => x.id)).size !== list(k).length) return 'hay registros repetidos';
+  return null;
+}
+
+// Un nombre de cuenta con 8 o más dígitos seguidos parece un número de tarjeta o de cuenta
+export const looksLikeNumber = name => /\d{8,}/.test(String(name).replace(/[\s.-]/g, ''));
 export const byId = (arr, id) => arr.find(x => x.id === id);
 export function findCategory(st, name, type) {
   const n = norm(name); return st.categories.find(c => norm(c.name) === n && (!type || c.type === type));
@@ -270,7 +308,7 @@ export function creditInfo(st, acc, ref = today()) {
   const close = lastClose(acc, ref);
   const due = clampDay(acc.dueDay > acc.closeDay ? monthKey(close) : shiftMonth(monthKey(close), 1), acc.dueDay);
   const { le, paidAfter } = cardSums(st, acc, close);
-  const cycleStart = acc.initialDate && acc.initialDate > close ? (acc.initialCycle || 0) : 0; // consumos del ciclo que anotaste al crear/ajustar
+  const cycleStart = acc.initialDate && acc.initialDate >= close ? (acc.initialCycle || 0) : 0; // consumos del ciclo que anotaste al crear/ajustar
   const balAtClose = (acc.initial || 0) + cycleStart + le;
   const statement = Math.max(0, -balAtClose - paidAfter);
   const cycle = Math.max(0, owed - statement);

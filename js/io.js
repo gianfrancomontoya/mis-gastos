@@ -1,6 +1,6 @@
 // Importación (Monefy, texto de Claude) y exportación CSV.
 import { parseAmount, validIso, today, addDays, norm, isoDate } from './util.js';
-import { findCategory, findAccount, ensureCategory, ensureAccount, addTxn, byId } from './model.js';
+import { findCategory, findAccount, ensureCategory, ensureAccount, addTxn, byId, looksLikeNumber } from './model.js';
 import { uid } from './util.js';
 
 export function parseCsv(text) {
@@ -153,6 +153,7 @@ export function parsePaste(st, text) {
       const m = f[3].split(/>|→/).map(x => x.trim());
       if (m.length !== 2 || !m[0] || !m[1]) { item.error = 'usa "Origen > Destino"'; return; }
       if (norm(m[0]) === norm(m[1])) { item.error = 'origen y destino iguales'; return; }
+      if (m.some(a => !findAccount(st, a) && looksLikeNumber(a))) { item.error = 'la cuenta parece un número; usa solo su nombre'; return; }
       m.forEach(a => { if (!findAccount(st, a)) newAccs.add(a); });
       let toAmount = null; const rest = f.slice(4); const ri = rest.findIndex(x => /^recib[ií](?=[\s:]|$)/i.test(x));
       if (ri >= 0) { toAmount = parseAmount(rest[ri].replace(/^recib[ií]\s*:?\s*/i, '').replace(/^US\$\s*/i, '')); if (!toAmount || toAmount <= 0) { item.error = 'monto recibido inválido'; return; } rest.splice(ri, 1); }
@@ -162,6 +163,7 @@ export function parsePaste(st, text) {
     if (f.length < 5) { item.error = 'falta la cuenta'; return; }
     const [cat, acc] = [f[3], f[4]];
     if (!cat || !acc) { item.error = 'falta categoría o cuenta'; return; }
+    if (!findAccount(st, acc) && looksLikeNumber(acc)) { item.error = 'la cuenta parece un número; usa solo su nombre'; return; }
     let note = f[5] || ''; let split = null;
     const rest = f.slice(5);
     const si = rest.findIndex(x => /^dividir\b/i.test(x));

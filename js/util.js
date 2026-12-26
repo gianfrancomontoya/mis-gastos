@@ -60,25 +60,23 @@ export function parseAmount(raw) {
   let neg = false;
   if (t.startsWith('-') || t.startsWith('−')) { neg = true; t = t.slice(1); }
   if (!/^[0-9.,]+$/.test(t)) return null;
+  // Separador de miles bien puesto: grupos de tres y sin cero adelante ("1,234,567"; no "0.125" ni "1234.567")
+  const groups = (x, sep) => (sep === '.' ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{3})+$/).test(x);
   const lastDot = t.lastIndexOf('.'), lastComma = t.lastIndexOf(',');
   let intPart = t, dec = '';
   if (lastDot >= 0 && lastComma >= 0) {
     const sep = Math.max(lastDot, lastComma);
     intPart = t.slice(0, sep); dec = t.slice(sep + 1);
+    if (!groups(intPart, t[sep] === '.' ? ',' : '.')) return null;
   } else if (lastDot >= 0 || lastComma >= 0) {
     const sep = Math.max(lastDot, lastComma);
-    const after = t.slice(sep + 1);
-    const count = t.split(t[sep]).length - 1;
-    if (count === 1 && after.length >= 1 && after.length <= 2) { intPart = t.slice(0, sep); dec = after; }
-    else if (after.length === 3) { intPart = t; dec = ''; }
-    else if (count === 1) { intPart = t.slice(0, sep); dec = after; }
-    else return null;
+    if (!groups(t, t[sep])) { if (t.split(t[sep]).length > 2) return null; intPart = t.slice(0, sep); dec = t.slice(sep + 1); }
   }
   intPart = intPart.replace(/[.,]/g, '');
   if (dec.length > 2) return null;
   if (!/^\d*$/.test(intPart) || !/^\d*$/.test(dec)) return null;
   const cents = parseInt(intPart || '0', 10) * 100 + parseInt((dec + '00').slice(0, 2), 10);
-  if (!Number.isFinite(cents)) return null;
+  if (!(cents <= 1e12)) return null; // diez mil millones: más que eso es un error de tipeo
   return neg ? -cents : cents;
 }
 export function centsToInput(c) { return (c / 100).toFixed(2); }

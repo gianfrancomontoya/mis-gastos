@@ -114,9 +114,9 @@ textarea { font-family: ui-monospace, Menlo, monospace; font-size: 16px; resize:
 .tile.sm { width: 28px; height: 28px; border-radius: 9px; } .tile.sm svg { width: 16px; height: 16px; }
 .tile.ci { width: 38px; height: 38px; border-radius: 13px; }
 .tile.neutral { --c: var(--muted); } .tile.neutral svg { filter: none; }
-@media (prefers-color-scheme: dark) { .tile svg { filter: saturate(1.1) brightness(1.2); } .tile::before { opacity: .2; } }
+@media (prefers-color-scheme: dark) { .tile svg { filter: saturate(1.1) brightness(1.4); } .tile::before { opacity: .2; } }
 .tile.avatar { border-radius: 50%; } .tile.avatar b { position: relative; font-size: 17px; font-weight: 800; filter: saturate(1.15) brightness(.78); }
-@media (prefers-color-scheme: dark) { .tile.avatar b { filter: brightness(1.2); } }
+@media (prefers-color-scheme: dark) { .tile.avatar b { filter: brightness(1.4); } }
 .cat .cn { font-size: 11.5px; }
 .lbl-i { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 
@@ -411,3 +411,12 @@ button.debt.tap > svg, button.debt.tap .chev { color: var(--muted); flex: none; 
 /* Nombres largos de categoría: hasta 2 líneas con guion, sin "…" */
 .cat .cn { white-space: normal; -webkit-hyphens: auto; hyphens: auto; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.12; }
 .cat.more { border: 1.5px dashed var(--line); }
+/* Modo oscuro: texto oscuro sobre coral (el blanco no se leía) e íconos de cuenta tan claros como los de categoría */
+@media (prefers-color-scheme: dark) {
+  .btn.danger-solid { color: #2b0f08; }
+  .toast.bad { color: #2b0f08; }
+  .apill .ad svg { filter: saturate(1.1) brightness(1.4); }
+  .apill .ad::before { opacity: .2; }
+}
+.updbar.pend { border-color: var(--warn); }
+input.amount:disabled { opacity: .7; -webkit-text-fill-color: var(--text); }

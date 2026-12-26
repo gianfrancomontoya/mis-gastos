@@ -45,5 +45,5 @@ Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web
 ## Desarrollo
 Archivos estáticos, sin compilación. Para probar en local:
 `python3 -m http.server` y abrir `http://localhost:8000`.
-Pruebas (Node 22 o más y Python 3; datos inventados): `cd tests && npm install && npm test`.
+Pruebas (Node 22 o más y Python 3; datos inventados): `cd tests && npm ci --ignore-scripts && npm test`; también corren solas en GitHub con cada cambio.
 Al publicar una versión nueva, cambiar `VERSION` en `sw.js` y `APP_VERSION` en `js/app.js`.

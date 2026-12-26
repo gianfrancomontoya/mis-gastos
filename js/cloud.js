@@ -7,8 +7,13 @@
 //   data/users/<uid>/mg/debts/<AAAA>       deudas de ese año:      { items: { <id>: deuda } }
 // data/users/<uid>/ es privado: solo lo ve esa persona (y Claude cuando trabaja por ella).
 //
-// Sincronización: la app guarda solo lo que cambió (comparando con la última copia conocida del servidor)
-// y escucha los cambios del servidor, así un movimiento que registra Claude aparece solo.
+// Sincronización: aquí escriben a la vez la app abierta, Claude desde el chat y la tarea del tipo de cambio.
+// - `base` guarda la última copia conocida del servidor. Al guardar o al recibir un cambio se comparan tres copias
+//   (base, la de aquí y la del servidor) y se juntan campo por campo; si los dos tocaron el mismo campo, gana la app.
+// - Lo nuevo o corregido se manda con `update`, que mezcla en el servidor y no pisa lo demás. Solo borrar obliga a
+//   releer y reescribir el documento.
+// - Si no se pudo guardar, lo pendiente sigue en memoria y se reintenta solo.
+import { legible } from './model.js';
 
 export const CONFIG_FIELDS = ['v', 'settings', 'accounts', 'categories', 'budgets', 'recurring', 'dismissedRecurring', 'plans', 'goals', 'lock'];
 const KINDS = {
@@ -22,7 +27,39 @@ export function canon(v) {
   if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
   return JSON.stringify(v ?? null);
 }
-const clone = v => JSON.parse(JSON.stringify(v));
+const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const byIds = v => Array.isArray(v) && v.every(x => plain(x) && typeof x.id === 'string');
+const same = (a, b) => (a === undefined || b === undefined ? a === b : canon(a) === canon(b));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// Junta tres copias: base (lo último conocido), mine (la app) y theirs (el servidor)
+export function merge3(base, mine, theirs) {
+  if (same(mine, base) || same(mine, theirs)) return theirs;
+  if (same(theirs, base) || mine === undefined || theirs === undefined) return mine;
+  if (plain(mine) && plain(theirs)) {
+    const b = plain(base) ? base : {}, out = {};
+    for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) { const v = merge3(b[k], mine[k], theirs[k]); if (v !== undefined) out[k] = v; }
+    return out;
+  }
+  if (byIds(mine) && byIds(theirs)) {
+    const m = a => new Map((byIds(a) ? a : []).map(x => [x.id, x])); const B = m(base), M = m(mine), T = m(theirs), out = [];
+    for (const id of new Set([...T.keys(), ...M.keys()])) { const v = merge3(B.get(id), M.get(id), T.get(id)); if (v !== undefined) out.push(v); }
+    return out;
+  }
+  return mine;
+}
+// Deja `obj` igual a `val` sin cambiar de objeto: un formulario abierto que lo está usando no se queda con una copia vieja
+function setInPlace(obj, val) {
+  if (byIds(obj) && byIds(val)) { const old = new Map(obj.map(x => [x.id, x])); obj.splice(0, obj.length, ...val.map(v => (old.has(v.id) ? setInPlace(old.get(v.id), v) : clone(v)))); return obj; }
+  if (plain(obj) && plain(val)) { for (const k of Object.keys(obj)) if (!(k in val)) delete obj[k]; for (const [k, v] of Object.entries(val)) if (!same(obj[k], v)) obj[k] = clone(v); return obj; }
+  return clone(val);
+}
+// ¿Pasar de `a` a `b` quita algún campo? (`update` solo agrega y cambia, no quita)
+const drops = (a, b) => plain(a) && plain(b) && Object.keys(a).some(k => a[k] !== undefined && (b[k] === undefined || drops(a[k], b[k])));
+// Solo lo que cambió de `a` a `b`, para no pisar los demás campos del servidor
+const delta = (a, b) => (plain(a) && plain(b) ? Object.fromEntries(Object.entries(b).filter(([k, v]) => v !== undefined && !same(a[k], v)).map(([k, v]) => [k, delta(a[k], v)])) : b);
+const withoutId = ({ id, ...rest }) => rest;
 
 export async function connect(timeoutMs = 20000) {
   const use = n => globalThis.claude.use(n);
@@ -37,132 +74,179 @@ export async function connect(timeoutMs = 20000) {
 export class Cloud {
   constructor(db, uid) {
     this.db = db; this.uid = uid; this.base = `data/users/${uid}/mg`;
-    this.shadowCfg = new Map();                       // campo -> json canónico
-    this.shadow = { txns: new Map(), debts: new Map() }; // id -> { b: cubeta, j: json canónico }
-    this.chain = Promise.resolve(); this.st = null; this.onRemote = null; this.onError = null; this.unsubs = [];
-    this.cfgExists = false;
+    this.baseCfg = {};                                  // campo -> valor en el servidor
+    this.known = { txns: new Map(), debts: new Map() }; // id -> { b: documento (mes o año), v: valor, j: json canónico }
+    this.unread = { txns: {}, debts: {} };              // documento -> registros que la app no entiende (se conservan tal cual)
+    this.chain = Promise.resolve(true); this.queued = null; this.st = null; this.unsubs = []; this.cfgExists = false;
+    this.pendiente = false; this.pausa = 4000; this.timer = null;
+    this.onRemote = this.onError = this.onSaved = null;
   }
+  get ilegibles() { return Object.values(this.unread).flatMap(Object.values).reduce((n, o) => n + Object.keys(o).length, 0); }
   cfgRef() { return this.db.doc(this.base); }
   coll(kind) { return this.db.doc(this.base).collection(KINDS[kind].coll); }
+  bucketOf(kind, it) { return KINDS[kind].bucket(it); }
 
   // Lee todo una vez. Devuelve null si la base está vacía (primera vez).
   async load() {
-    const [cfg, tx, de] = await Promise.all([this.cfgRef().get(), this.coll('txns').get(), this.coll('debts').get()]);
-    if (!cfg.exists && tx.empty && de.empty) return null;
+    let cfg, tx, de;
+    for (let i = 0; ; i++) {
+      [cfg, tx, de] = await Promise.all([this.cfgRef().get(), this.coll('txns').get(), this.coll('debts').get()]);
+      if (cfg.exists || !tx.empty || !de.empty) break;
+      // Un vacío que el servidor todavía no confirma no quiere decir que no haya datos
+      if (![cfg, tx, de].some(s => s.metadata?.fromCache)) return null;
+      if (i >= 3) throw Object.assign(new Error('sin confirmar'), { code: 'unavailable' });
+      await wait(this.pausa / 4);
+    }
     const st = { txns: [], debts: [] };
+    this.cfgExists = cfg.exists; this.baseCfg = {};
     const c = cfg.exists ? cfg.data() : {};
-    this.cfgExists = cfg.exists;
-    for (const f of CONFIG_FIELDS) if (c[f] !== undefined) { st[f] = clone(c[f]); this.shadowCfg.set(f, canon(c[f])); }
+    for (const f of CONFIG_FIELDS) if (c[f] !== undefined) { st[f] = clone(c[f]); this.baseCfg[f] = clone(c[f]); }
     for (const [kind, snap] of [['txns', tx], ['debts', de]]) {
-      for (const d of snap.docs) for (const [id, it] of Object.entries(d.data()?.items || {})) {
-        const item = clone(it); item.id = id; st[kind].push(item);
-        this.shadow[kind].set(id, { b: d.id, j: canon(item) });
-      }
+      this.known[kind].clear(); this.unread[kind] = {};
+      for (const [id, { b, v }] of this.read(kind, snap.docs)) { st[kind].push(clone(v)); this.known[kind].set(id, { b, v, j: canon(v) }); }
     }
     return st;
+  }
+  // Documentos del servidor -> Map id -> { b, v }. Un id puede estar en dos documentos si un cambio de mes se cortó a la mitad:
+  // vale el que está en el mes de su fecha, y si los dos lo están, el que ya se conocía o el que se corrigió último.
+  read(kind, docs) {
+    const out = new Map();
+    for (const d of docs) {
+      const bad = {};
+      for (const [id, it] of Object.entries(d.data()?.items || {})) {
+        const v = plain(it) ? { ...clone(it), id } : null;
+        if (!v || !legible(kind, v)) { bad[id] = clone(it); continue; }
+        const o = out.get(id), rank = (b, x) => [this.bucketOf(kind, x) === b, this.known[kind].get(id)?.j === canon(x), x.updatedAt || ''];
+        if (o) { const p = rank(o.b, o.v), q = rank(d.id, v); const i = p.findIndex((x, n) => x !== q[n]); if (i < 0 || p[i] > q[i]) continue; }
+        out.set(id, { b: d.id, v });
+      }
+      if (Object.keys(bad).length) this.unread[kind][d.id] = bad; else delete this.unread[kind][d.id];
+    }
+    return out;
   }
 
   attach(st) { this.st = st; }
 
-  // Guarda lo que cambió. Las escrituras van en fila (una a la vez).
+  // Guarda lo que cambió, una escritura a la vez. Resuelve true si todo quedó guardado.
   push() {
-    const st = this.st; if (!st) return this.chain;
-    const snapshot = { cfg: {}, items: {} };
-    for (const f of CONFIG_FIELDS) if (st[f] !== undefined) snapshot.cfg[f] = clone(st[f]);
-    for (const kind of Object.keys(KINDS)) snapshot.items[kind] = clone(st[kind] || []);
-    this.chain = this.chain.then(() => this._push(snapshot)).catch(e => { console.error(e); this.onError?.(e); });
-    return this.chain;
+    if (!this.st) return this.chain;
+    this.queued ||= this.chain = this.chain.then(async () => {
+      this.queued = null; // lo que cambie desde aquí va en el siguiente guardado
+      clearTimeout(this.timer);
+      try {
+        await this._push(); const was = this.pendiente; this.pendiente = false; this.tries = 0; if (was) this.onSaved?.(); return true;
+      } catch (e) {
+        console.error(e); const first = !this.pendiente; this.pendiente = true; if (first) this.onError?.(e);
+        this.tries = (this.tries || 0) + 1; this.timer = setTimeout(() => this.push(), Math.min(60000, this.pausa * 2 ** (this.tries - 1)));
+        this.timer.unref?.();
+        return false;
+      } finally { if (this.changed) { this.changed = false; this.onRemote?.(); } }
+    });
+    return this.queued;
   }
-  async _push(snap) {
-    // 1) config: un solo documento, se reemplaza entero si algo cambió
-    const changed = CONFIG_FIELDS.some(f => canon(snap.cfg[f]) !== (this.shadowCfg.get(f) ?? canon(undefined)));
-    if (changed || !this.cfgExists) {
-      const body = {}; for (const f of CONFIG_FIELDS) if (snap.cfg[f] !== undefined) body[f] = snap.cfg[f];
-      await this.cfgRef().set(body); this.cfgExists = true;
-      for (const f of CONFIG_FIELDS) { if (snap.cfg[f] !== undefined) this.shadowCfg.set(f, canon(snap.cfg[f])); else this.shadowCfg.delete(f); }
-    }
-    // 2) movimientos y deudas: por cubeta (mes o año)
+  async _push() {
+    await this._pushCfg();
     for (const kind of Object.keys(KINDS)) {
-      const { bucket } = KINDS[kind]; const sh = this.shadow[kind];
-      const local = new Map(); for (const it of snap.items[kind]) local.set(it.id, { b: bucket(it), j: canon(it), it });
-      const dirty = new Set();
-      for (const [id, l] of local) { const s = sh.get(id); if (!s || s.j !== l.j || s.b !== l.b) { dirty.add(l.b); if (s && s.b !== l.b) dirty.add(s.b); } }
-      for (const [id, s] of sh) if (!local.has(id)) dirty.add(s.b);
-      for (const b of [...dirty].sort()) await this._writeBucket(kind, b, local);
+      const known = this.known[kind], up = new Set(), del = new Set(), here = new Set();
+      for (const it of this.st?.[kind] || []) { here.add(it.id); const b = this.bucketOf(kind, it), k = known.get(it.id); if (!k || k.b !== b || k.j !== canon(it)) up.add(b); if (k && k.b !== b) del.add(k.b); }
+      for (const [id, k] of known) if (!here.has(id)) del.add(k.b);
+      // Primero lo que se agrega y después lo que se quita: si se corta a la mitad, algo queda repetido, nunca perdido
+      for (const b of [...up].sort().concat([...del].filter(b => !up.has(b)).sort())) await this._pushBucket(kind, b, del.has(b));
     }
-    if (this._changed) { this._changed = false; this.onRemote?.(); }
   }
-  async _writeBucket(kind, b, local) {
-    const ref = this.coll(kind).doc(b); const sh = this.shadow[kind];
-    const server = await ref.get();
-    const items = {};
-    // lo que el servidor tiene y esta app nunca vio (por ejemplo, algo que Claude acaba de registrar) se respeta
-    for (const [id, it] of Object.entries(server.exists ? server.data()?.items || {} : {})) {
-      if (!sh.has(id) && !local.has(id)) { const item = clone(it); item.id = id; items[id] = item; this._adoptRemote(kind, item, b); }
+  // Lectura para reescribir un documento: se insiste un poco si la copia todavía no está confirmada por el servidor
+  async fresh(ref) { let s = await ref.get(); for (let i = 0; i < 3 && s.metadata?.fromCache; i++) { await wait(this.pausa / 10); s = await ref.get(); } return s; }
+  async patch(ref, body) { try { await ref.update(body); return true; } catch (e) { if (e?.code !== 'invalid_argument') throw e; return false; } } // no existe todavía: hay que crearlo
+
+  async _pushCfg() {
+    const st = this.st; if (!st) return;
+    let fields = CONFIG_FIELDS.filter(f => !same(st[f], this.baseCfg[f]) && st[f] !== undefined);
+    if (!fields.length && this.cfgExists) return;
+    // Solo ajustes o topes que se agregan o cambian: se manda nada más eso
+    if (this.cfgExists && fields.every(f => plain(st[f]) && plain(this.baseCfg[f]) && !drops(this.baseCfg[f], st[f]))) {
+      const body = {}, next = {};
+      for (const f of fields) { next[f] = clone(st[f]); body[f] = delta(this.baseCfg[f], next[f]); }
+      if (await this.patch(this.cfgRef(), body)) { Object.assign(this.baseCfg, next); return; }
     }
-    for (const [id, l] of local) if (l.b === b) items[id] = l.it;
-    const body = {}; for (const [id, it] of Object.entries(items)) { const { id: _drop, ...rest } = it; body[id] = rest; }
+    const server = await this.fresh(this.cfgRef());
+    if (server.exists) this._mergeCfg(server.data());
+    fields = CONFIG_FIELDS.filter(f => st[f] !== undefined && !same(st[f], this.baseCfg[f]));
+    if (!fields.length && server.exists) return;
+    const next = Object.fromEntries(fields.map(f => [f, clone(st[f])]));
+    const whole = !server.exists || fields.some(f => plain(next[f]) && drops(this.baseCfg[f], next[f]));
+    if (whole || !await this.patch(this.cfgRef(), next)) await this.cfgRef().set({ ...(server.exists ? clone(server.data()) : {}), ...next });
+    Object.assign(this.baseCfg, next); this.cfgExists = true;
+  }
+  async _pushBucket(kind, b, removes) {
+    const known = this.known[kind], ref = this.coll(kind).doc(b);
+    const mine = () => (this.st?.[kind] || []).filter(it => this.bucketOf(kind, it) === b);
+    const ups = () => mine().filter(it => { const k = known.get(it.id); return !k || k.b !== b || k.j !== canon(it); }).map(clone);
+    const gone = () => { const here = new Set(mine().map(it => it.id)); return [...known].some(([id, k]) => k.b === b && !here.has(id)); };
+    const send = async list => { if (!list.length) return true; if (!await this.patch(ref, { items: Object.fromEntries(list.map(it => [it.id, withoutId(it)])) })) return false; for (const it of list) known.set(it.id, { b, v: it, j: canon(it) }); return true; };
+    // Lo más común, registrar algo nuevo: se manda solo eso, sin leer ni tocar lo demás del mes
+    const list = ups(); if (!removes && list.every(it => !known.has(it.id)) && await send(list)) return;
+    // Corregir, borrar o cambiar de mes: primero se lee cómo está ahora y se juntan los cambios
+    const server = await this.fresh(ref); this._mergeItems(kind, this.read(kind, server.exists ? [server] : []), b);
+    const stray = Object.keys((server.exists && server.data()?.items) || {}).some(id => known.has(id) && known.get(id).b !== b); // quedó aquí de un cambio de mes
+    if (server.exists && !stray && !gone() && !ups().some(it => drops(known.get(it.id)?.v, it)) && await send(ups())) return;
+    const items = mine().map(clone); const body = { ...(server.exists ? this.unread[kind][b] : null), ...Object.fromEntries(items.map(it => [it.id, withoutId(it)])) };
     if (Object.keys(body).length) await ref.set({ items: body }); else if (server.exists) await ref.delete();
-    for (const [id, s] of [...sh]) if (s.b === b && !items[id]) sh.delete(id);
-    for (const [id, it] of Object.entries(items)) sh.set(id, { b, j: canon(it) });
-  }
-  _adoptRemote(kind, item, b) {
-    const arr = this.st[kind]; const i = arr.findIndex(x => x.id === item.id);
-    if (i >= 0) arr[i] = item; else arr.push(item);
-    this.shadow[kind].set(item.id, { b, j: canon(item) }); this._changed = true;
+    const now = new Set(items.map(it => it.id));
+    for (const [id, k] of [...known]) if (k.b === b && !now.has(id)) known.delete(id);
+    for (const it of items) known.set(it.id, { b, v: it, j: canon(it) });
   }
 
-  // Escucha cambios del servidor (Claude, otro dispositivo)
-  listen() {
-    const onErr = e => { console.warn('db', e); };
-    this.unsubs.push(this.cfgRef().onSnapshot(s => this._onCfg(s), onErr));
-    for (const kind of Object.keys(KINDS)) this.unsubs.push(this.coll(kind).onSnapshot(s => this._onColl(kind, s), onErr));
-  }
-  _onCfg(snap) {
-    if (!this.st || snap.metadata.hasPendingWrites || !snap.exists) return;
-    const c = snap.data(); let ch = false;
+  // Trae a la app lo que cambió en el servidor sin perder lo que aquí falta guardar
+  _mergeCfg(c) {
+    const st = this.st;
     for (const f of CONFIG_FIELDS) {
-      if (c[f] === undefined) continue;
-      const sj = canon(c[f]), shj = this.shadowCfg.get(f);
-      if (sj === shj) continue;
-      const localDirty = canon(this.st[f]) !== (shj ?? canon(undefined));
-      if (!localDirty) { this.st[f] = clone(c[f]); this.shadowCfg.set(f, sj); ch = true; }
+      if (c[f] === undefined || same(c[f], this.baseCfg[f])) continue;
+      const v = merge3(this.baseCfg[f], st[f], c[f]); this.baseCfg[f] = clone(c[f]);
+      if (!same(v, st[f])) { st[f] = setInPlace(st[f], v); this.changed = true; }
     }
     this.cfgExists = true;
-    if (ch) this.onRemote?.();
   }
-  _onColl(kind, snap) {
-    if (!this.st || snap.metadata.hasPendingWrites) return;
-    const sh = this.shadow[kind]; const arr = this.st[kind]; let ch = false;
-    const localJ = id => { const it = arr.find(x => x.id === id); return it ? canon(it) : undefined; };
-    for (const c of snap.docChanges()) {
-      const b = c.doc.id; const items = c.type === 'removed' ? {} : (c.doc.data()?.items || {});
-      for (const [id, it] of Object.entries(items)) {
-        const item = clone(it); item.id = id; const sj = canon(item); const s = sh.get(id);
-        if (s && s.j === sj && s.b === b) continue;
-        const lj = localJ(id);
-        if (s && lj !== undefined && lj !== s.j) continue; // la app tiene cambios propios sin guardar: gana la app
-        const i = arr.findIndex(x => x.id === id); if (i >= 0) arr[i] = item; else arr.push(item);
-        sh.set(id, { b, j: sj }); ch = true;
-      }
-      for (const [id, s] of [...sh]) {
-        if (s.b !== b || items[id]) continue;
-        const lj = localJ(id);
-        if (lj !== undefined && lj !== s.j) continue;
-        const i = arr.findIndex(x => x.id === id);
-        // si se movió a otro mes, la otra cubeta lo traerá; aquí solo se quita si no está en otra
-        if (i >= 0 && (KINDS[kind].bucket(arr[i]) === b)) { arr.splice(i, 1); ch = true; }
-        sh.delete(id);
-      }
+  // remote: Map id -> { b, v }. only = un documento, o null si `remote` trae la colección entera
+  _mergeItems(kind, remote, only = null) {
+    const known = this.known[kind], arr = this.st[kind]; const at = new Map(arr.map((x, i) => [x.id, i])); const out = new Set();
+    for (const [id, { b, v }] of remote) {
+      const k = known.get(id), j = canon(v), mine = at.has(id) ? arr[at.get(id)] : undefined;
+      if (only && k && k.b !== b && this.bucketOf(kind, v) !== b) continue; // resto de un cambio de mes: ya vive en otro documento
+      if (only && k && k.b !== b && mine && this.bucketOf(kind, mine) !== b) continue;
+      if (k && k.j === j) { k.b = b; continue; }
+      const m = merge3(k?.v, mine, v); known.set(id, { b, v, j });
+      if (m === undefined || same(m, mine)) continue;
+      if (mine) setInPlace(mine, m); else { at.set(id, arr.length); arr.push(clone(m)); }
+      this.changed = true;
     }
-    if (ch) this.onRemote?.();
+    for (const [id, k] of [...known]) {
+      if (remote.has(id) || (only && k.b !== only)) continue;
+      known.delete(id); // lo borraron en el servidor; si aquí tiene cambios sin guardar, se queda y se vuelve a guardar
+      if (at.has(id) && canon(arr[at.get(id)]) === k.j) { out.add(id); this.changed = true; }
+    }
+    if (out.size) arr.splice(0, arr.length, ...arr.filter(x => !out.has(x.id)));
   }
+
+  // Escucha cambios del servidor (Claude, otro dispositivo). Se compara la copia completa, no solo la lista de cambios,
+  // porque los avisos sin confirmar se ignoran y lo que traían no se vuelve a anunciar.
+  listen() {
+    this.unlisten();
+    const sub = (ref, next) => {
+      let off = null, dead = false;
+      const start = () => { if (!dead) off = ref.onSnapshot(s => { if (this.st && !s.metadata.hasPendingWrites && !s.metadata.fromCache) { next(s); if (this.changed) { this.changed = false; this.onRemote?.(); } } },
+        e => { console.warn('db', e); if (e?.code === 'unavailable') setTimeout(start, this.pausa * 3); }); };
+      start(); this.unsubs.push(() => { dead = true; off?.(); });
+    };
+    sub(this.cfgRef(), s => { if (s.exists) this._mergeCfg(s.data()); });
+    for (const kind of Object.keys(KINDS)) sub(this.coll(kind), s => { this.unread[kind] = {}; this._mergeItems(kind, this.read(kind, s.docs)); });
+  }
+  unlisten() { for (const f of this.unsubs.splice(0)) f(); }
 
   // Borra todo lo de esta persona (Seguridad → Borrar todo)
   async wipe() {
-    await this.chain;
-    for (const kind of Object.keys(KINDS)) { const s = await this.coll(kind).get(); for (const d of s.docs) await this.coll(kind).doc(d.id).delete(); this.shadow[kind].clear(); }
-    await this.cfgRef().delete(); this.shadowCfg.clear(); this.cfgExists = false;
+    this.unlisten(); clearTimeout(this.timer); await this.chain; clearTimeout(this.timer); this.st = null;
+    for (const kind of Object.keys(KINDS)) { const s = await this.coll(kind).get(); for (const d of s.docs) await this.coll(kind).doc(d.id).delete(); this.known[kind].clear(); this.unread[kind] = {}; }
+    await this.cfgRef().delete(); this.baseCfg = {}; this.cfgExists = false; this.pendiente = false;
   }
 }
 
