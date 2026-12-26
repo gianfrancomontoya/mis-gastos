@@ -1,4 +1,4 @@
-import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, shortDate, norm, debounce, daysInMonth, uid, validIso } from './util.js';
+import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, shortDate, norm, debounce, daysInMonth, uid, validIso, addDays } from './util.js';
 import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, incomeByCat, budgetStatus, debtOpen, peopleBalances, knownPeople,
@@ -9,7 +9,7 @@ import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -35,7 +35,9 @@ function toast(text, kind = '') {
   setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3100);
 }
 // Diálogos propios (dentro de Claude no se permiten los del navegador)
-function dialog(msg, { ok = 'Sí', cancel = 'Cancelar', danger = /borrar|quitar|eliminar|reemplazar/i.test(msg), input = null } = {}) {
+function dialog(msg, { ok, cancel = 'Cancelar', danger = /borrar|quitar|eliminar|reemplazar/i.test(msg), input = null } = {}) {
+  // El botón dice lo que hace ("Borrar", "Archivar"), no solo "Sí"
+  if (!ok) { const v = (msg.match(/^¿\s*(\p{L}+)/u) || [])[1] || ''; ok = /^(borrar|archivar|quitar|eliminar|reemplazar|juntar|unir|registrar|deshacer|cambiar|restaurar|pasar|marcar)$/i.test(v) ? v[0].toUpperCase() + v.slice(1).toLowerCase() : 'Sí'; }
   return new Promise(res => {
     const prev = document.activeElement;
     const inp = input !== null ? h('input', { type: 'text', inputmode: 'decimal', value: input }) : null;
@@ -343,8 +345,11 @@ function txRow(t) {
   let title, sub, amt, cls;
   if (t.type === 'transfer') { title = t.toAmount != null && curOf(t.accountId) !== curOf(t.toAccountId) ? 'Cambio de moneda' : 'Transferencia'; sub = `${accName(t.accountId)} → ${accName(t.toAccountId)}`; amt = t.toAmount != null && curOf(t.accountId) !== curOf(t.toAccountId) ? `${m$(t.amount, t.accountId)} → ${m$(t.toAmount, t.toAccountId)}` : m$(t.amount, t.accountId); cls = 'neu'; }
   else {
-    title = t.type === 'expense' || t.type === 'income' ? (c?.name || 'Sin categoría') : TYPES[t.type].label;
-    sub = [t.note, accName(t.accountId)].filter(Boolean).join(' · ');
+    // La nota dice más que la categoría ("Uber a casa" > "Taxi"); si repite la categoría, no la mostramos dos veces.
+    const base = t.type === 'expense' || t.type === 'income' ? (c?.name || 'Sin categoría') : TYPES[t.type].label;
+    const note = (t.note || '').trim(); const useNote = note && norm(note) !== norm(base);
+    title = useNote ? note : base;
+    sub = [useNote ? base : null, accName(t.accountId)].filter(Boolean).join(' · ');
     const sign = TYPES[t.type].sign; amt = signedMoney(sign * t.amount, curOf(t.accountId)); cls = sign > 0 ? 'pos' : 'neg';
   }
   return h('button', { type: 'button', class: 'tx', onclick: () => go('edit', { id: t.id }) },
@@ -352,6 +357,9 @@ function txRow(t) {
     h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, title), h('span', { class: 'tx-s' }, sub)),
     h('span', { class: 'tx-a ' + cls }, amt, t.split ? h('small', null, `tu parte ${m$(t.split.mine, t.accountId)}`) : null));
 }
+// Saldo neto por persona: si Ana te debe 905 y tú le debes 14, Ana te debe 891 (como en su mensaje de WhatsApp).
+function netTotals(people) { let owed = 0, iOwe = 0; for (const p of people) { const n = p.owedToMe - p.iOwe; if (n > 0) owed += n; else iOwe -= n; } return { owed, iOwe }; }
+function shareBar(f) { const b = h('span', { class: 'lbar' }, h('i')); b.firstChild.style.width = Math.max(2, Math.round(f * 100)) + '%'; return b; }
 function colorize(el, color) { el.style.setProperty('--c', color); return el; }
 
 const askBar = () => h('button', { type: 'button', class: 'askbar', onclick: () => go('ask') }, tile('sparkles', '#7A5C99'), h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, 'Pídele a Claude'), h('span', { class: 'tx-s' }, '"Gasté 20 en taxi" o "¿en qué gasté más?"')), chev());
@@ -363,7 +371,7 @@ VIEWS.home = () => {
   const invested = activeAccs().filter(a => a.kind === 'invest').reduce((s, a) => s + balToPEN(st, a, bal[a.id]), 0);
   const cardDebt = activeAccs().filter(a => a.kind === 'credit').reduce((s, a) => s + balToPEN(st, a, Math.max(0, -bal[a.id])), 0);
   const mt = monthTotals(st, mk);
-  const people = peopleBalances(st); const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
+  const people = peopleBalances(st); const { owed, iOwe } = netTotals(people);
   const lastB = st.settings.lastBackupAt ? (Date.now() - new Date(st.settings.lastBackupAt)) / 864e5 : Infinity;
   const body = [];
   if (!CLOUD && !isStandalone()) body.push(h('div', { class: 'note warn small' }, 'Instálala: en Safari toca Compartir → "Agregar a pantalla de inicio".'));
@@ -400,7 +408,7 @@ VIEWS.home = () => {
   for (const c of creditAlerts(st)) todo.push(row(tile('credit-card', '#4A7FB5'), `Pagar ${c.acc.name}`, `${m$(c.statement, c.acc.id)} · ${c.daysLeft < 0 ? 'venció el ' + shortDate(c.due) : c.daysLeft === 0 ? 'vence hoy' : c.daysLeft === 1 ? 'vence mañana' : 'vence en ' + c.daysLeft + ' días'}`,
     act('Pagar', () => go('edit', { payCard: c.acc.id, amount: c.statement }))));
   for (const c of cuotasDue(st)) todo.push(row(tile('calendar-clock', '#E2674A'), planLabel(c.pl), `Cuota ${c.i + 1}/${c.pl.n} · ${money(c.amount, { cur: planCur(c.pl) })} · ${shortDate(c.date)}`,
-    act(c.pl.dir === 'receive' ? 'Me pagó' : 'Pagada', () => go('planPay', { id: c.pl.id, i: c.i }))));
+    act(c.pl.dir === 'receive' ? 'Me pagó' : 'Pagué', () => go('planPay', { id: c.pl.id, i: c.i }))));
   for (const d of recurringDue(st)) todo.push(row(tile('repeat', '#7A5C99'), d.r.name, `Aprox. ${m$(d.r.amount, d.r.accountId)} · ${shortDate(d.date)}`,
     h('span', { class: 'sug-b' }, act('No', () => { (d.r.skipped ||= []).push(d.month); commit('Omitido este mes'); }, false), act('Registrar', () => go('edit', { recurring: d.r.id, month: d.month, date: d.date })))));
   for (const b of budgetStatus(st, mk).filter(b => b.level === 'over')) todo.push(row(tile(catGlyph(b.cat), b.cat.color), `${b.cat.name}: pasaste el tope`, `${money(b.spent)} de ${money(b.limit)}`, chev(), () => go('budgets')));
@@ -472,6 +480,29 @@ VIEWS.txns = () => {
 function renderKeep(input) { const pos = input.selectionStart; render(); const n = root.querySelector('input.search'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }
 
 // ================= Registrar / editar =================
+const catBtn = (c, on, onclick) => colorize(h('button', { type: 'button', class: 'cat' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick }, tile(catGlyph(c), c.color, 'ci'), h('span', { class: 'cn' }, c.name)), c.color);
+// Hoja con todas las categorías, con buscador: se abre desde "Todas"
+function catSheet(type, current, onPick) {
+  const list = activeCats(type).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const grid = h('div', { class: 'catgrid' });
+  const q = h('input', { type: 'search', class: 'search', placeholder: 'Buscar categoría', 'aria-label': 'Buscar categoría', autocomplete: 'off' });
+  const ov = sheet(type === 'income' ? 'Categoría de ingreso' : 'Categoría', [q, grid,
+    btn('+ Nueva categoría', () => { close(); go('categoryEdit', { type }); }, 'link small')]);
+  const close = () => ov.close();
+  const draw = () => { const k = norm(q.value); const f = list.filter(c => !k || norm(c.name).includes(k));
+    grid.replaceChildren(...(f.length ? f.map(c => catBtn(c, c.id === current, () => { close(); onPick(c.id); })) : [h('p', { class: 'muted small span-all' }, 'Ninguna categoría con ese nombre.')])); };
+  q.addEventListener('input', draw); draw();
+}
+// Hoja inferior genérica (lista, buscador). Cierra con la X, tocando afuera o con Escape.
+function sheet(title, content) {
+  const prev = document.activeElement;
+  const ov = h('div', { class: 'modal' }, h('div', { class: 'sheet tall', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('div', { class: 'sheet-h' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Cerrar', onclick: () => ov.close() }, glyph('x'))), content));
+  ov.close = () => { if (ov._c) return; ov._c = 1; ov.classList.add('out'); setTimeout(() => ov.remove(), 160); try { prev?.focus?.({ preventScroll: true }); } catch {} };
+  ov.addEventListener('click', e => { if (e.target === ov) ov.close(); });
+  ov.addEventListener('keydown', e => { if (e.key === 'Escape') ov.close(); });
+  document.body.appendChild(ov); return ov;
+}
 VIEWS.edit = (p) => {
   const editing = p.id ? byId(st.txns, p.id) : null;
   if (p.id && !editing) { setTimeout(back); return { title: '', body: [] }; }
@@ -504,12 +535,33 @@ VIEWS.edit = (p) => {
   const usage = {}; const since = monthKey(shiftMonth(monthKey(today()), -4)) + '-01';
   for (const t of st.txns) if (t.date >= since && t.categoryId) usage[t.categoryId] = (usage[t.categoryId] || 0) + 1;
   const byUse = list => list.slice().sort((a, b) => (usage[b.id] || 0) - (usage[a.id] || 0) || a.name.localeCompare(b.name, 'es'));
-  const cats = F.type === 'transfer' || special ? null : h('div', { class: 'catgrid' }, byUse(activeCats(F.type)).concat(F.categoryId && byId(st.categories, F.categoryId)?.archived ? [byId(st.categories, F.categoryId)] : []).map(c =>
-    colorize(h('button', { type: 'button', class: 'cat' + (F.categoryId === c.id ? ' on' : ''), onclick: () => { F.categoryId = c.id; rerender(); } }, tile(catGlyph(c), c.color, 'ci'), h('span', { class: 'cn' }, c.name)), c.color)));
-  const accSel = select(moneyAccs().map(a => [a.id, a.kind === 'credit' ? `${a.name} (tarjeta)` : a.name]).concat(F.accountId && byId(st.accounts, F.accountId)?.archived ? [[F.accountId, accName(F.accountId)]] : []), F.accountId, v => { F.accountId = v; rerender(); }, {});
-  const toSel = F.type === 'transfer' ? select([['', 'Elige destino'], ...moneyAccs().map(a => [a.id, a.kind === 'credit' ? `${a.name} (tarjeta)` : a.name])], F.toAccountId, v => { F.toAccountId = v; rerender(); }) : null;
-  const date = h('input', { type: 'date', value: F.date, onchange: e => { F.date = e.target.value; } });
-  const note = h('input', { type: 'text', placeholder: 'Ej: menú, pasaje, Netflix…', value: F.note, maxlength: 140, oninput: e => { F.note = e.target.value; } });
+  const pickCat = id => { F.categoryId = id; F._catTouched = true; rerender(); };
+  const cats = F.type === 'transfer' || special ? null : (() => {
+    const all = byUse(activeCats(F.type)); const QUICK = 7;
+    let quick = all.slice(0, QUICK); const sel = F.categoryId && byId(st.categories, F.categoryId);
+    if (sel && !quick.includes(sel)) quick = [...quick.slice(0, QUICK - 1), sel];
+    const more = all.length > quick.length || (sel && sel.archived);
+    return h('div', { class: 'catgrid quick' }, quick.map(c => catBtn(c, F.categoryId === c.id, () => pickCat(c.id))),
+      more || all.length >= QUICK ? h('button', { type: 'button', class: 'cat more', onclick: () => catSheet(F.type, F.categoryId, pickCat) }, h('span', { class: 'tile ci' }, glyph('ellipsis')), h('span', { class: 'cn' }, 'Todas')) : null);
+  })();
+  const accChips = (val, set, list) => h('div', { class: 'acc-pick', role: 'radiogroup' }, list.map(a => colorize(h('button', { type: 'button', role: 'radio', 'aria-checked': String(val === a.id), class: 'apill' + (val === a.id ? ' on' : ''), onclick: () => set(a.id) },
+    h('span', { class: 'ad' }, glyph(accGlyph(a))), a.name, curOf(a.id) === 'USD' ? h('small', null, 'US$') : null), a.color || 'var(--accent)')));
+  const accList = moneyAccs().concat(F.accountId && byId(st.accounts, F.accountId)?.archived ? [byId(st.accounts, F.accountId)] : []);
+  const accPick = accChips(F.accountId, id => { F.accountId = id; rerender(); }, accList);
+  const toPick = F.type === 'transfer' ? accChips(F.toAccountId, id => { F.toAccountId = id; rerender(); }, moneyAccs().filter(a => a.id !== F.accountId)) : null;
+  const yday = addDays(today(), -1);
+  const date = h('input', { type: 'date', class: 'date-in', value: F.date, 'aria-label': 'Otra fecha', onchange: e => { F.date = e.target.value; rerender(); } });
+  const datePick = h('div', { class: 'date-pick' },
+    h('button', { type: 'button', class: 'chip' + (F.date === today() ? ' on' : ''), onclick: () => { F.date = today(); rerender(); } }, 'Hoy'),
+    h('button', { type: 'button', class: 'chip' + (F.date === yday ? ' on' : ''), onclick: () => { F.date = yday; rerender(); } }, 'Ayer'),
+    h('label', { class: 'chip date-chip' + (F.date !== today() && F.date !== yday ? ' on' : '') }, glyph('calendar-check'), F.date !== today() && F.date !== yday ? shortDate(F.date) : 'Otro día', date));
+  const note = h('input', { type: 'text', placeholder: 'Ej: menú, pasaje, Netflix…', value: F.note, maxlength: 140, 'aria-label': 'Nota', oninput: e => { F.note = e.target.value; },
+    onchange: e => { // si la nota ya la usaste antes, propone su categoría (solo si no elegiste una)
+      if (F._catTouched || F.categoryId || F.type === 'transfer' || special) return;
+      const k = norm(e.target.value); if (!k) return; const n = {};
+      for (const t of st.txns) if (t.type === F.type && t.categoryId && norm(t.note || '') === k) n[t.categoryId] = (n[t.categoryId] || 0) + 1;
+      const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]; const c = best && byId(st.categories, best[0]);
+      if (c && !c.archived) { F.categoryId = c.id; rerender(); toast(`Categoría: ${c.name}`); } } });
   // notas frecuentes de esta categoría para registrar en 2 toques
   const freq = (() => {
     if (!F.categoryId || editing) return null;
@@ -592,13 +644,15 @@ VIEWS.edit = (p) => {
   }
   return { title: editing ? 'Editar' : rec ? 'Confirmar gasto fijo' : 'Registrar', body: [
     special ? h('div', { class: 'note' }, `${TYPES[editing.type].label}. Se creó desde Divisiones; aquí puedes cambiar fecha, cuenta o nota.`) : typeSeg,
-    h('div', { class: 'curlbl' }, fromCur === 'USD' ? 'US$ · dólares' : 'S/ · soles'), amt, cats, freq,
-    field(F.type === 'transfer' ? 'Desde' : 'Cuenta', accSel), toSel ? field('Hacia', toSel) : null,
+    h('div', { class: 'curlbl' }, fromCur === 'USD' ? 'US$ · dólares' : 'S/ · soles'), amt,
+    cats ? h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, 'Categoría'), cats) : null, freq,
+    h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, F.type === 'transfer' ? 'Desde' : 'Cuenta'), accPick),
+    toPick ? h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, 'Hacia'), toPick) : null,
     fx ? field(`Recibes en ${toCur === 'USD' ? 'dólares (US$)' : 'soles (S/)'}`, toAmt, null) : null, fx ? fxOut : null,
-    btn('+ Nueva cuenta', () => go('accountEdit', {}), 'link small'),
     F.type === 'transfer' && byId(st.accounts, F.toAccountId)?.kind === 'credit' ? h('p', { class: 'muted small' }, 'Pago de tarjeta: baja lo que debes y no cuenta como gasto (los gastos ya se registraron al comprar).') : null,
     F.type === 'expense' && byId(st.accounts, F.accountId)?.kind === 'credit' ? h('p', { class: 'muted small' }, 'Compra con tarjeta: cuenta como gasto hoy y suma a lo que debes en la tarjeta.') : null,
-    h('div', { class: 'row gap' }, field('Fecha', date), field('Nota', note)),
+    h('div', { class: 'fsec' }, h('span', { class: 'lbl' }, 'Fecha'), datePick),
+    field('Nota', note),
     splitBox, err,
     editing ? btn('Borrar movimiento', del, 'danger block') : null,
     editing?.source ? h('p', { class: 'muted small center' }, `Origen: ${editing.source === 'monefy' ? 'importado de Monefy' : editing.source === 'claude' ? 'pegado desde Claude' : editing.source === 'fijo' ? 'gasto fijo confirmado' : 'registro manual'}`) : null],
@@ -630,15 +684,15 @@ VIEWS.reports = () => {
     h('div', { class: 'seg' }, [['expense', 'Gastos'], ['income', 'Ingresos']].map(([k, l]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { ui.repKind = k; render(); } }, l))),
     card(donut(slices, total, kind === 'expense' ? 'gastado' : 'ingresos'),
       h('div', { class: 'stats' },
-        h('div', null, h('span', { class: 'lbl' }, mk === monthKey(today()) ? 'vs. mes pasado*' : 'vs. mes anterior'), h('strong', { class: diff === null ? '' : (diff > 0) === (kind === 'expense') ? 'neg' : 'pos' }, diff === null ? '—' : `${diff > 0 ? '+' : ''}${Math.round(diff * 100)}%`)),
+        h('div', null, h('span', { class: 'lbl' }, mk === monthKey(today()) ? 'vs. mismos días' : 'vs. mes anterior'), h('strong', { class: diff === null ? '' : (diff > 0) === (kind === 'expense') ? 'neg' : 'pos' }, diff === null ? '—' : `${diff > 0 ? '+' : ''}${Math.round(diff * 100)}%`)),
         kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Promedio por día'), h('strong', null, money(Math.round(total / days)))) : null,
         kind === 'expense' ? h('div', null, h('span', { class: 'lbl' }, 'Media 3 meses'), h('strong', null, money(avg3))) : null),
       (() => { const t = monthTotals(st, mk); if (!t.inc) return h('p', { class: 'muted small center' }, 'Registra tus ingresos para ver cuánto te sobra cada mes.');
         const left = t.inc - t.exp; return h('p', { class: 'center' }, left >= 0 ? `Te sobró ${money(left)} (${Math.round(left / t.inc * 100)}% de tus ingresos)` : `Gastaste ${money(-left)} más de lo que ingresó`); })(),
-      isCur && diff !== null ? h('p', { class: 'muted small center' }, '* Contra los mismos días del mes pasado.') : null,
       hasSplits ? h('p', { class: 'muted small' }, 'Los gastos divididos cuentan solo tu parte.') : null),
     slices.length ? card(h('div', { class: 'legend' }, slices.map(sl => colorize(h('button', { type: 'button', class: 'leg', onclick: () => { ui.txFilter = { q: '', month: mk, cat: sl.id, acc: '', type: '' }; tab('txns'); } },
-      tile(sl.glyph, sl.color, 'sm'), h('span', { class: 'ln' }, sl.name), h('span', { class: 'lp' }, `${Math.round(sl.value / total * 100)}%`), h('span', { class: 'la' }, money(sl.value))), sl.color)))) : empty('Sin datos este mes', 'Cuando registres movimientos, aquí verás en qué se va tu dinero.'),
+      tile(sl.glyph, sl.color, 'sm'), h('span', { class: 'ln' }, sl.name), h('span', { class: 'lp' }, `${Math.round(sl.value / total * 100)}%`), h('span', { class: 'la' }, money(sl.value)),
+      shareBar(sl.value / slices[0].value)), sl.color)))) : empty('Sin datos este mes', 'Cuando registres movimientos, aquí verás en qué se va tu dinero.'),
     card(h('h2', null, 'Últimos 12 meses'), monthBars(months, mk, m => { ui.repMonth = m; render(); }),
       h('div', { class: 'leg-row' }, h('span', { class: 'sw inc' }), 'Ingresos', h('span', { class: 'sw exp' }), 'Gastos'))] };
 };
@@ -646,21 +700,30 @@ VIEWS.reports = () => {
 // ================= Más =================
 VIEWS.more = () => {
   const item = (g, color, label, view, sub) => h('button', { type: 'button', class: 'menu-i', onclick: () => go(view) }, tile(g, color), h('span', { class: 'mt' }, label, sub ? h('small', null, sub) : null), chev());
-  const people = peopleBalances(st);
+  const people = peopleBalances(st); const { owed, iOwe } = netTotals(people);
+  const bal = accountBalances(st);
+  const cash = activeAccs().filter(a => !a.kind).reduce((t, a) => t + balToPEN(st, a, bal[a.id]), 0);
+  const activePlans = st.plans.filter(pl => planPaidCount(pl) < pl.n); const goals = (st.goals || []).map(g => goalInfo(st, g));
+  const bs = budgetStatus(st, monthKey(today())); const over = bs.filter(b => b.level !== 'ok').length;
+  const big = (g, color, label, view, value, sub) => colorize(h('button', { type: 'button', class: 'qtile', onclick: () => go(view) }, tile(g, color), h('span', { class: 'ql' }, label), h('strong', { class: 'qv num' }, value), h('small', null, sub)), color);
   return { title: 'Más', body: [
+    CLOUD ? askBar() : null,
+    h('div', { class: 'qgrid' },
+      big('landmark', '#0E6E68', 'Cuentas', 'accounts', money(cash, { short: true }), `${activeAccs().length} cuenta${activeAccs().length === 1 ? '' : 's'}`),
+      big('handshake', '#E2674A', 'Divisiones', 'debts', owed ? money(owed, { short: true }) : iOwe ? money(iOwe, { short: true }) : 'Al día', owed ? 'te deben' : iOwe ? 'debes' : 'nadie te debe'),
+      big('calendar-clock', '#4A7FB5', 'Cuotas', 'plans', String(activePlans.length), activePlans.length === 1 ? 'en curso' : 'en curso'),
+      big('piggy-bank', '#D16D8C', 'Metas', 'goals', goals.length ? `${Math.round(goals.reduce((t, x) => t + x.pct, 0) / goals.length * 100)}%` : '—', goals.length ? `avance de ${goals.length} meta${goals.length === 1 ? '' : 's'}` : 'crea la primera')),
+    h('h2', { class: 'sec' }, 'Planear'),
     h('div', { class: 'menu' },
-      item('handshake', '#E2674A', 'Divisiones y préstamos', 'debts', people.length ? `${people.length} con saldo pendiente` : 'Quién te debe y a quién debes'),
-      item('landmark', '#0E6E68', 'Cuentas', 'accounts', 'Efectivo, Yape, tarjetas e inversiones'),
-      item('target', '#C2861A', 'Presupuestos', 'budgets', 'Topes mensuales por categoría'),
-      item('calendar-clock', '#4A7FB5', 'Compras en cuotas', 'plans', st.plans.length ? `${st.plans.filter(pl => planPaidCount(pl) < pl.n).length} en curso` : 'Con tarjeta o con personas'),
-      item('piggy-bank', '#D16D8C', 'Metas de ahorro', 'goals', (st.goals || []).length ? `${st.goals.length} meta${st.goals.length === 1 ? '' : 's'}` : 'Fondo de emergencia, viajes…'),
+      item('target', '#C2861A', 'Presupuestos', 'budgets', bs.length ? (over ? `${over} cerca o pasado del tope este mes` : `${bs.length} con tope, todo en orden`) : 'Topes mensuales por categoría'),
       item('repeat', '#7A5C99', 'Gastos fijos', 'recurring', 'Sugerencias que tú confirmas'),
-      item('tags', '#3B9C8F', 'Categorías', 'categories')),
+      item('tags', '#3B9C8F', 'Categorías', 'categories', `${activeCats('expense').length} de gasto, ${activeCats('income').length} de ingreso`)),
+    h('h2', { class: 'sec' }, 'Tus datos'),
     h('div', { class: 'menu' },
-      CLOUD ? item('sparkles', '#7A5C99', 'Pídele a Claude', 'ask', 'Registra con tus palabras o pregunta por tus gastos') : null,
-      item('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde Claude', 'paste', 'Registra varios movimientos de golpe'),
-      item('download', '#A0715A', 'Importar desde Monefy', 'import'),
-      item('hard-drive-download', '#1E8A60', 'Respaldo y exportar', 'backup', st.settings.lastBackupAt ? `Último: ${shortDate(st.settings.lastBackupAt.slice(0, 10))}` : 'Aún no tienes respaldo')),
+      item('hard-drive-download', '#1E8A60', 'Respaldo y exportar', 'backup', st.settings.lastBackupAt ? `Último: ${shortDate(st.settings.lastBackupAt.slice(0, 10))}` : 'Aún no tienes respaldo'),
+      item('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde Claude', 'paste', 'Varias líneas de golpe'),
+      item('download', '#A0715A', 'Importar historial', 'import', 'Desde Monefy o desde esta app (CSV)')),
+    h('h2', { class: 'sec' }, 'App'),
     h('div', { class: 'menu' },
       item('shield-check', '#12262E', 'Seguridad', 'security', 'PIN, bloqueo automático, borrar datos'),
       item('info', '#6C7A80', 'Cómo funciona', 'about')),
@@ -688,15 +751,19 @@ VIEWS.accounts = () => {
       tile(accGlyph(a), a.color), h('span', { class: 'mt' }, a.name, Array.isArray(sub) ? sub : sub ? h('small', null, sub) : null), right, chev()), a.color);
   };
   const by = k => st.accounts.filter(a => !a.archived && (a.kind || 'normal') === k);
+  const cash = by('normal').reduce((t, a) => t + balToPEN(st, a, bal[a.id]), 0), debt = by('credit').reduce((t, a) => t + balToPEN(st, a, Math.max(0, -bal[a.id])), 0),
+    inv = by('invest').reduce((t, a) => t + balToPEN(st, a, bal[a.id]), 0);
   return { title: 'Cuentas', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('accountEdit', {}) }, icon('plus', 2.4)), body: [
-    h('p', { class: 'muted small' }, 'Solo guarda nombres y saldos. Nunca pongas números de tarjeta o de cuenta.'),
-    btn('+ Agregar cuenta, tarjeta o inversión', () => go('accountEdit', {}), 'primary block'),
-    st.accounts.some(a => a.currency === 'USD') ? h('div', { class: 'mtop' }, rateCard()) : null,
+    card(h('div', { class: 'kpi-row' }, h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Tienes'), h('strong', { class: cash < 0 ? 'neg' : '' }, money(cash, { short: true }))),
+      debt ? h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes en tarjetas'), h('strong', { class: 'neg' }, money(debt, { short: true }))) : null,
+      inv ? h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Invertido'), h('strong', null, money(inv, { short: true }))) : null)),
     h('h2', { class: 'sec' }, 'Cuentas y efectivo'), h('div', { class: 'menu' }, by('normal').map(row)),
     by('credit').length ? [h('h2', { class: 'sec' }, 'Tarjetas de crédito'), h('div', { class: 'menu' }, by('credit').map(row)),
-      h('p', { class: 'muted small' }, 'A la derecha, todo lo que debes. Facturado: lo del último estado de cuenta, que pagas en la fecha de pago. Este ciclo: lo que gastaste después del corte; se factura en el próximo. Libre: lo que te queda de línea.')] : null,
+      h('details', { class: 'help' }, h('summary', null, 'Cómo leer tus tarjetas'), h('p', { class: 'small muted' }, 'A la derecha, todo lo que debes. Facturado: lo del último estado de cuenta, que pagas en la fecha de pago. Este ciclo: lo que gastaste después del corte; se factura en el próximo. Libre: lo que te queda de línea.'))] : null,
     by('invest').length ? [h('h2', { class: 'sec' }, 'Inversiones'), h('div', { class: 'menu' }, by('invest').map(row))] : null,
-    st.accounts.some(a => a.archived) ? h('p', { class: 'muted small' }, 'Archivadas: ' + st.accounts.filter(a => a.archived).map(a => a.name).join(', ')) : null] };
+    st.accounts.some(a => a.currency === 'USD') ? h('div', { class: 'mtop' }, rateCard()) : null,
+    st.accounts.some(a => a.archived) ? h('p', { class: 'muted small' }, 'Archivadas: ' + st.accounts.filter(a => a.archived).map(a => a.name).join(', ')) : null,
+    h('p', { class: 'muted small center' }, 'Solo se guardan nombres y saldos, nunca números de tarjeta o de cuenta.')] };
 };
 function rateCard() {
   const inp = h('input', { inputmode: 'decimal', value: usdRate(st) ? String(usdRate(st)) : '', placeholder: 'Ej: 3.75' });
@@ -812,18 +879,18 @@ function swatches(get, set) {
 // ================= Divisiones y préstamos =================
 VIEWS.debts = () => {
   const people = peopleBalances(st);
-  const owed = people.reduce((s, p) => s + p.owedToMe, 0), iOwe = people.reduce((s, p) => s + p.iOwe, 0);
+  const { owed, iOwe } = netTotals(people);
   const closed = st.debts.filter(d => debtOpen(d) <= 0 && !(d.payments || []).some(x => x.consolidated)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
   return { title: 'Divisiones', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('debtNew') }, icon('plus', 2.4)), body: [
     card(h('div', { class: 'kpi-row' }, h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Te deben'), h('strong', { class: 'pos' }, money(owed))),
       h('div', { class: 'kpi' }, h('span', { class: 'lbl' }, 'Debes'), h('strong', { class: 'neg' }, money(iOwe))))),
-    h('div', { class: 'row gap' }, btn('+ Registrar deuda', () => go('debtNew'), 'primary'), btn('Importar de Splitwise', () => go('splitwise'), '')),
     people.length ? h('div', { class: 'menu mtop' }, people.map(pp => { const net = pp.owedToMe - pp.iOwe; return h('button', { type: 'button', class: 'menu-i', onclick: () => go('person', { name: pp.person }) },
       avatar(pp.person), h('span', { class: 'mt' }, pp.person, h('small', null, `${pp.debts.length} pendiente${pp.debts.length === 1 ? '' : 's'}`)),
       h('span', { class: 'right' }, net > 0 ? h('div', { class: 'pos' }, `te debe ${money(net)}`) : net < 0 ? h('div', { class: 'neg' }, `le debes ${money(-net)}`) : h('div', { class: 'muted' }, 'a mano')), chev()); }))
-      : empty('Todo en paz', 'Nadie te debe y no le debes a nadie. Usa "Dividir" al registrar un gasto o el + de arriba.'),
+      : [empty('Todo en paz', 'Nadie te debe y no le debes a nadie. Usa "Dividir" al registrar un gasto, o anota una deuda.'), btn('Anotar una deuda', () => go('debtNew'), 'primary block')],
     st.plans.some(pl => pl.withKind === 'person' && planPaidCount(pl) < pl.n) ? card(h('h2', null, 'Cuotas con personas'), st.plans.filter(pl => pl.withKind === 'person' && planPaidCount(pl) < pl.n).map(planBar), btn('Ver cuotas', () => go('plans'), 'link')) : null,
-    closed.length ? card(h('h2', null, 'Saldadas recientemente'), closed.map(d => h('div', { class: 'mini' }, h('span', null, `${d.person} · ${d.note || (d.direction === 'owed_to_me' ? 'te debía' : 'le debías')}`), h('span', { class: 'muted' }, money(d.amount))))) : null] };
+    closed.length ? card(h('h2', null, 'Saldadas recientemente'), closed.map(d => h('div', { class: 'mini' }, h('span', null, `${d.person} · ${d.note || (d.direction === 'owed_to_me' ? 'te debía' : 'le debías')}`), h('span', { class: 'muted' }, money(d.amount))))) : null,
+    btn('Traer saldos de Splitwise', () => go('splitwise'), 'link small center-b')] };
 };
 VIEWS.person = (p) => {
   const list = st.debts.filter(d => norm(d.person) === norm(p.name)).sort((a, b) => b.date.localeCompare(a.date));
@@ -832,10 +899,10 @@ VIEWS.person = (p) => {
   const net = msg ? msg.total : 0;
   const row = d => {
     const o = debtOpen(d); const txn = d.txnId ? byId(st.txns, d.txnId) : null;
-    return h('div', { class: 'debt' },
+    return h(o > 0 ? 'button' : 'div', { type: o > 0 ? 'button' : null, class: 'debt' + (o > 0 ? ' tap' : ''), onclick: o > 0 ? () => go('debtPay', { id: d.id }) : null, 'aria-label': o > 0 ? 'Ver o editar' : null },
       h('div', null, h('strong', { class: o <= 0 ? '' : d.direction === 'owed_to_me' ? 'pos' : 'neg' }, o > 0 ? `${d.direction === 'owed_to_me' ? '+' : '−'} ${money(o)}` : `${d.direction === 'owed_to_me' ? 'Te debía' : 'Le debías'} ${money(d.amount)}`),
         h('div', { class: 'muted small' }, [d.note || (txn ? catOf(txn)?.name : ''), shortDate(d.date), o > 0 && o !== d.amount ? `de ${money(d.amount)}` : ''].filter(Boolean).join(' · '))),
-      o > 0 ? h('div', { class: 'sug-b' }, btn('Editar', () => go('debtPay', { id: d.id }), 'small')) : h('span', { class: 'muted small' }, 'Saldada'));
+      o > 0 ? chev() : h('span', { class: 'muted small' }, 'Saldada'));
   };
   const copyBtn = msg ? btn('Copiar', async () => { try { await navigator.clipboard.writeText(msg.text); toast('Mensaje copiado'); } catch { toast('No se pudo copiar', 'bad'); } }, '') : null;
   return { title: p.name, body: [
@@ -983,13 +1050,12 @@ VIEWS.plans = () => {
   const rows = commitments(st, 6); const active = st.plans.filter(pl => planPaidCount(pl) < pl.n), done = st.plans.filter(pl => planPaidCount(pl) >= pl.n);
   const any = rows.some(r => r.pay || r.receive); const anyRec = rows.some(r => r.receive);
   return { title: 'Cuotas', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('planEdit', {}) }, icon('plus', 2.4)), body: [
-    h('p', { class: 'muted small' }, 'Compras en cuotas con tu tarjeta o con personas (familia, amigos), y también lo que otros te pagan en cuotas. Cada cuota se registra como gasto el mes que la pagas.'),
-    btn('+ Nueva compra en cuotas', () => go('planEdit', {}), 'primary block'),
     any ? card(h('h2', null, 'Comprometido en los próximos meses'), h('table', { class: 'tbl' },
       h('tr', null, h('th', null, 'Mes'), h('th', null, 'Pagas'), anyRec ? h('th', null, 'Te pagan') : null),
       rows.map(r => h('tr', null, h('td', null, monthName(r.mk)), h('td', { class: r.pay ? 'num' : 'muted' }, r.pay ? money(r.pay) : '—'), anyRec ? h('td', { class: r.receive ? 'pos' : 'muted' }, r.receive ? money(r.receive) : '—') : null)))) : null,
-    active.length ? card(h('h2', null, 'En curso'), active.map(planBar)) : empty('Sin cuotas pendientes', 'Cuando compres en cuotas, aquí verás cuánto te falta.'),
-    done.length ? card(h('h2', null, 'Completadas'), done.map(planBar)) : null] };
+    active.length ? card(h('h2', null, 'En curso'), active.map(planBar)) : [empty('Sin cuotas pendientes', 'Compras en cuotas con tu tarjeta o con personas, y lo que otros te pagan en cuotas. Aquí verás cuánto te falta.'), btn('Nueva compra en cuotas', () => go('planEdit', {}), 'primary block')],
+    done.length ? card(h('h2', null, 'Completadas'), done.map(planBar)) : null,
+    active.length ? h('p', { class: 'muted small center' }, 'Cada cuota cuenta como gasto el mes que la pagas.') : null] };
 };
 VIEWS.planEdit = (p) => {
   const pl = p.id ? byId(st.plans, p.id) : null;
@@ -1077,9 +1143,7 @@ VIEWS.planPay = (p) => {
 VIEWS.goals = () => {
   const list = (st.goals || []).map(g => ({ g, ...goalInfo(st, g) }));
   return { title: 'Metas de ahorro', action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Agregar', onclick: () => go('goalEdit', {}) }, icon('plus', 2.4)), body: [
-    h('p', { class: 'muted small' }, 'Por ejemplo un fondo de emergencia o un viaje. Puedes anotar lo que separas a mano, o elegir una cuenta donde guardas ese ahorro.'),
-    btn('+ Nueva meta', () => go('goalEdit', {}), 'primary block'),
-    list.length ? card(list.map(goalBar)) : empty('Ponle nombre a tu próximo objetivo', 'Un fondo de emergencia, un viaje, un equipo nuevo.')] };
+    list.length ? card(list.map(goalBar)) : [empty('Ponle nombre a tu próximo objetivo', 'Un fondo de emergencia, un viaje, un equipo nuevo. Anotas lo que separas, o eliges la cuenta donde guardas ese ahorro.'), btn('Crear una meta', () => go('goalEdit', {}), 'primary block')]] };
 };
 VIEWS.goalEdit = (p) => {
   const g = p.id ? byId(st.goals, p.id) : null;
@@ -1185,7 +1249,7 @@ VIEWS.categories = () => {
 };
 VIEWS.categoryEdit = (p) => {
   const c = p.id ? byId(st.categories, p.id) : null;
-  let type = c?.type || 'expense', color = c?.color || PALETTE[st.categories.length % PALETTE.length];
+  let type = c?.type || p.type || 'expense', color = c?.color || PALETTE[st.categories.length % PALETTE.length];
   const name = h('input', { type: 'text', value: c?.name || '', maxlength: 30 });
   let g = p._g || (c ? catGlyph(c) : 'tag');
   const pick = h('div', { class: 'glyphs' }, PICK_GLYPHS.map(k => h('button', { type: 'button', class: 'gpick' + (k === g ? ' on' : ''), 'aria-label': 'Elegir este ícono', onclick: e => {
@@ -1264,7 +1328,7 @@ VIEWS.import = (p) => {
         ui.stack.pop(); render();
       }, 'primary block') : h('p', { class: 'muted' }, 'No hay nada nuevo que importar.')));
   }
-  return { title: 'Importar Monefy', body };
+  return { title: 'Importar historial', body };
 };
 
 // ================= Pegar desde Claude =================
@@ -1335,7 +1399,9 @@ VIEWS.ask = (p) => {
   });
   return { title: 'Pídele a Claude', body: [
     h('p', { class: 'muted' }, 'Escribe como le hablarías: "ayer pagué 45 de luz con BCP", o pregunta "¿en qué gasté más este mes?". Antes de guardar, revisas lo que entendió.'),
-    ta, h('div', { class: 'row gap' }, askB, regB), err, out,
+    ta, (ta.value || p._ans) ? null : h('div', { class: 'chips ask-ex' }, ['Gasté 20 en taxi con Yape', '¿En qué gasté más este mes?', '¿Cuánto llevo en restaurantes?', '¿Voy bien para fin de mes?'].map(t =>
+      h('button', { type: 'button', class: 'chip', onclick: e => { ta.value = p._text = t; e.target.parentNode.remove(); ta.focus(); } }, t))),
+    h('div', { class: 'row gap' }, askB, regB), err, out,
     h('p', { class: 'muted small' }, 'También puedes decírselo a Claude en el chat: lo registra directo en esta app.')] };
 };
 VIEWS.paste = (p) => {
