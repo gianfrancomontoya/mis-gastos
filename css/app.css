@@ -402,6 +402,9 @@ input.desc { border: 0; background: transparent; border-radius: 0; min-height: 5
 .btn.split-b { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; } .btn.split-b svg { width: 18px; height: 18px; }
 .splitbox { margin: 6px 0 4px; } .split-h { margin: 12px 4px 4px; } .mine { margin: 8px 4px; }
 
+/* Categorías: tres por fila para que el nombre entre entero, y sin marcos */
+.modal .sheet .catgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; } .modal .sheet .cat { border-color: transparent; min-height: 84px; } .modal .sheet .cat .cn { font-size: 13px; } .modal .sheet .cat .tile { width: 44px; height: 44px; border-radius: 15px; } .modal .sheet .cat.on { border-color: var(--c); }
+
 /* Hoja con opciones */
 .picks { display: flex; flex-direction: column; margin: 0 -6px; }
 .pick { all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 12px; border-radius: 16px; cursor: pointer; font-size: 17px; font-weight: 600; }

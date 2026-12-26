@@ -9,7 +9,7 @@ import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -369,7 +369,7 @@ function render() {
         : h('button', { type: 'button', class: 'tab' + (ui.tab === k && !top ? ' on' : ''), onclick: () => tab(k) }, icon(ic, 1.9), h('span', null, l))));
   const key = name + ':' + ui.stack.length; const main = h('main', { class: 'content' + (key !== ui.lastKey ? ' enter' : '') }, v.body); ui.lastKey = key;
   root.replaceChildren(...[header, ui.demo ? h('div', { class: 'demo-bar' }, 'Demostración con datos inventados: nada se guarda.') : null, main,
-    v.solo ? null : tabs, pendingBar(), updateBar()].filter(Boolean));
+    v.solo || /(Edit|Pay|New)$/.test(name) ? null : tabs, pendingBar(), updateBar()].filter(Boolean));
   if (v.focus) try { v.focus.focus({ preventScroll: true }); } catch {}
 }
 
@@ -388,7 +388,7 @@ function txRow(t, { day = false } = {}) {
 }
 const nearDay = iso => (iso === today() ? 'Hoy' : iso === addDays(today(), -1) ? 'Ayer' : shortDate(iso));
 const daysTo = iso => Math.round((new Date(iso + 'T12:00') - new Date(today() + 'T12:00')) / 864e5);
-const whenDue = n => (n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : n > 1 ? `En ${n} días` : n === -1 ? 'Desde ayer' : `Hace ${-n} días`);
+const whenDue = n => (n === 0 ? 'Toca hoy' : n === 1 ? 'Toca mañana' : n > 1 ? `Toca en ${n} días` : n === -1 ? 'Tocaba ayer' : `Tocaba hace ${-n} días`);
 // Saldo neto por persona: si Ana te debe 905 y tú le debes 14, Ana te debe 891 (como en su mensaje de WhatsApp).
 function netTotals(people) { let owed = 0, iOwe = 0; for (const p of people) { const n = p.owedToMe - p.iOwe; if (n > 0) owed += n; else iOwe -= n; } return { owed, iOwe }; }
 function shareBar(f) { const b = h('span', { class: 'lbar' }, h('i')); b.firstChild.style.width = Math.max(2, Math.round(f * 100)) + '%'; return b; }
@@ -552,7 +552,7 @@ VIEWS.edit = (p) => {
   const amt = h('input', { class: 'amount', inputmode: 'decimal', placeholder: '0', value: F.amount, disabled: fixedAmount, 'aria-label': 'Monto', oninput: e => { F.amount = e.target.value; fit(); updMine(); fxInfo();
     if (fx && toAmt && !F._toTouched && usdRate(st)) { const a = parseAmount(F.amount); if (a) { toAmt.value = F.toAmount = centsToInput(fromCur === 'USD' ? Math.round(a * usdRate(st)) : Math.round(a / usdRate(st))); fxInfo(); } } } });
   if (toAmt) toAmt.addEventListener('input', () => { F._toTouched = true; });
-  const fit = () => { amt.style.width = Math.max(1, amt.value.length) + 0.35 + 'ch'; }; fit(); // el campo crece con el número, para que "S/" quede pegado
+  const fit = () => { const v = amt.value || '0'; const dots = (v.match(/[.,]/g) || []).length; amt.style.width = ((v.length - dots) * 0.95 + dots * 0.45 + 0.25).toFixed(2) + 'ch'; }; fit(); // el campo crece con el número, para que "S/" quede pegado
   // Una línea del formulario que se abre como desplegable
   const drop = (label, ic, text, onclick, { unset = false, lead = null } = {}) => h('button', { type: 'button', class: 'drop' + (unset ? ' unset' : ''), 'aria-label': `${label}: ${unset ? 'elegir' : text}`, onclick }, ic, h('span', { class: 'dt' }, lead ? h('small', null, lead) : null, text), glyph('chevron-right', 2.2));
   const setCat = id => { F.categoryId = id; const n = catDrop(); catEl.replaceWith(n); catEl = n; };
@@ -576,7 +576,7 @@ VIEWS.edit = (p) => {
   const drawHints = () => { const k = norm(F.note); const list = !k || editing || special || isTr ? [] : pastNotes().filter(e => e.k !== k && e.k.startsWith(k)).slice(0, 3);
     hints.replaceChildren(...list.map(e => { const c = usualCat(e); return colorize(h('button', { type: 'button', class: 'chip', onmousedown: ev => ev.preventDefault(), onclick: () => { F.note = e.note; if (c) F.categoryId = c.id; if (!F.amount && e.cur === fromCur) F.amount = centsToInput(e.amount); rerender(); } }, c ? glyph(catGlyph(c)) : null, e.note), c?.color); })); };
   const note = h('input', { type: 'text', class: 'desc', placeholder: isTr ? 'Descripción (opcional)' : F.type === 'income' ? '¿De qué fue?' : '¿En qué gastaste?', value: F.note, maxlength: 140, 'aria-label': 'Descripción', enterkeyhint: 'done', autocomplete: 'off', oninput: e => { F.note = e.target.value; drawHints(); },
-    onchange: () => { if (F._catTouched || F.categoryId || !catEl) return; const e = pastNotes().find(x => x.k === norm(F.note)); const c = e && usualCat(e); if (c) setCat(c.id); }, onblur: () => hints.replaceChildren() });
+    onchange: () => { if (F._catTouched || F.categoryId || !catEl) return; const e = pastNotes().find(x => x.k === norm(F.note)); const c = e && usualCat(e); if (c) setCat(c.id); }, onblur: () => setTimeout(() => { if (document.activeElement !== note) hints.replaceChildren(); }, 250) }); // con espera: si la fila se moviera al soltar, el toque en Guardar se perdería
   note.addEventListener('keydown', e => { if (e.key === 'Enter') note.blur(); });
   // divisiones
   const mineOut = h('div', { class: 'mine' });
@@ -667,7 +667,7 @@ function lastAccount() { const id = st.settings.lastAccountId; const a = id && b
 // ================= Reportes =================
 // Propósito: ver en qué se te va el dinero este mes. Los promedios y la historia viven en "Tu evolución".
 VIEWS.reports = () => {
-  const mk = ui.repMonth, kind = ui.repKind; const mt = monthTotals(st, mk);
+  const mk = ui.repMonth, mt = monthTotals(st, mk), kind = mt.inc ? ui.repKind : 'expense';
   const byCat = kind === 'expense' ? mt.byCat : incomeByCat(st, mk);
   const total = kind === 'expense' ? mt.exp : mt.inc; const left = mt.inc - mt.exp;
   const slices = Object.entries(byCat).map(([id, v]) => { const c = byId(st.categories, id); return { id, value: v, color: c ? safeColor(c.color) : '#999', name: c?.name || 'Sin categoría', glyph: catGlyph(c) }; }).sort((a, b) => b.value - a.value);
@@ -675,10 +675,10 @@ VIEWS.reports = () => {
   const flip = k => () => { ui.repKind = k; render(); };
   return { ...monthHead('Reportes', mk), action: monthNav(mk, n => { ui.repMonth = shiftMonth(mk, n); render(); }), body: slices.length || mt.inc || mt.exp ? [
     card(donut(slices, total, kind === 'expense' ? 'gastaste tú' : 'ingresó'),
-      h('div', { class: 'duo' },
+      !mt.inc ? null : h('div', { class: 'duo' }, // sin ingresos anotados no hay nada que comparar
         kind === 'expense' ? h('button', { type: 'button', onclick: flip('income') }, h('small', null, 'Ingresó'), h('strong', { class: 'num' }, money(mt.inc)))
           : h('button', { type: 'button', onclick: flip('expense') }, h('small', null, 'Gastaste'), h('strong', { class: 'num' }, money(mt.exp))),
-        h('div', null, h('small', null, left < 0 ? 'Te faltó' : mk === monthKey(today()) ? 'Te queda' : 'Te sobró'), h('strong', { class: 'num ' + (left < 0 ? 'neg' : 'pos') }, money(Math.abs(left)))))),
+        h('div', null, h('small', null, left < 0 ? 'Más que tus ingresos' : mk === monthKey(today()) ? 'Te queda' : 'Te sobró'), h('strong', { class: 'num ' + (left < 0 ? 'neg' : 'pos') }, money(Math.abs(left)))))),
     slices.length ? card(h('div', { class: 'legend' }, (all ? slices : slices.slice(0, MAX)).map(sl => colorize(h('button', { type: 'button', class: 'leg', onclick: () => { ui.txFilter = { q: '', month: mk, cat: sl.id, acc: '', type: '' }; tab('txns'); } },
       tile(sl.glyph, sl.color, 'sm'), h('span', { class: 'ln' }, sl.name), h('span', { class: 'la' }, money(sl.value)), shareBar(sl.value / slices[0].value)), sl.color))),
       all ? null : btn(`Ver las ${slices.length} categorías`, () => { ui.allCats = true; render(); }, 'link more')) : null,
@@ -696,8 +696,8 @@ VIEWS.trend = () => {
   return { title: 'Tu evolución', body: [
     diff === null ? null : h('p', { class: 'say' }, 'En ', mes(mk), ' gastaste ', diff === 0 ? 'casi lo mismo que' : [h('strong', { class: diff > 0 ? 'neg' : 'pos' }, `${Math.abs(diff)}% ${diff > 0 ? 'más' : 'menos'}`), ' que'], cur ? ` en los mismos días de ${mes(pm)}.` : ` en ${mes(pm)}.`),
     card(monthBars(months, mk, m => { ui.repMonth = m; render(); }), h('div', { class: 'leg-row' }, h('span', { class: 'sw inc' }), 'Ingresos', h('span', { class: 'sw exp' }), 'Gastos')),
-    card(h('div', { class: 'cardline' }, h('span', null, `Por día, en ${mes(mk)}`), h('strong', null, money(Math.round(exp / (cur ? Number(today().slice(8)) : daysInMonth(mk)))))),
-      h('div', { class: 'cardline' }, h('span', null, 'Por mes, en los 3 anteriores'), h('strong', null, money(avg3))))] };
+    card(h('div', { class: 'cardline' }, h('span', null, `Gasto por día en ${mes(mk)}`), h('strong', null, money(Math.round(exp / (cur ? Number(today().slice(8)) : daysInMonth(mk)))))),
+      h('div', { class: 'cardline' }, h('span', null, 'Gasto por mes, últimos 3'), h('strong', null, money(avg3))))] };
 };
 
 // ================= Más =================
@@ -729,7 +729,7 @@ VIEWS.accounts = () => {
     const ci = creditInfo(st, a); const ii = a.kind === 'invest' ? investInfo(a) : null;
     const sub = ci ? (ci.statement ? `Paga ${m$(ci.statement, a.id)} el ${shortDate(ci.due)}` : null) : ii && ii.invested ? `${ii.gain >= 0 ? 'Ganas' : 'Pierdes'} ${Math.abs(ii.pct * 100).toFixed(1)}%` : null;
     const value = ci ? (ci.owed ? m$(ci.owed, a.id) : 'Al día') : m$(ii ? ii.value : bal[a.id], a.id);
-    return h('button', { type: 'button', class: 'menu-i', onclick: () => go(ii ? 'invest' : 'accountEdit', { id: a.id }) },
+    return h('button', { type: 'button', class: 'menu-i', onclick: () => go(ii ? 'invest' : 'account', { id: a.id }) },
       tile(accGlyph(a), a.color), h('span', { class: 'mt' }, a.name, sub ? h('small', null, sub) : null), h('span', { class: 'num amt' + (!ci && !ii && bal[a.id] < 0 ? ' neg' : '') }, value), chev());
   };
   const by = k => st.accounts.filter(a => !a.archived && (a.kind || 'normal') === k); const sum = (k, f = x => x) => by(k).reduce((t, a) => t + balToPEN(st, a, f(bal[a.id])), 0);
@@ -741,6 +741,26 @@ VIEWS.accounts = () => {
     group('normal', 'Tienes', cash), group('credit', 'Debes en tarjetas', debt), group('invest', 'Invertido', inv),
     st.accounts.some(a => a.currency === 'USD') && !usdRate(st) ? rateCard() : null,
     old.length ? h('p', { class: 'muted small center' }, 'Archivadas: ' + old.map(a => a.name).join(', ')) : null] };
+};
+// Propósito: saber cómo está una cuenta y actuar. Los datos que casi nunca cambian van detrás del lápiz.
+VIEWS.account = (p) => {
+  const a = byId(st.accounts, p.id); if (!a || a.archived) { setTimeout(back); return { title: '', body: [] }; }
+  const cur = accountBalances(st)[a.id]; const ci = creditInfo(st, a);
+  const line = (l, v) => h('div', { class: 'cardline' }, h('span', null, l), h('strong', null, v));
+  const act = (g, color, label, fn) => h('button', { type: 'button', class: 'menu-i', onclick: fn }, tile(g, color), h('span', { class: 'mt' }, label), chev());
+  const lines = ci ? [ci.due ? line(`Paga el ${shortDate(ci.due)}`, m$(ci.statement, a.id)) : null, ci.due ? line('Va para el siguiente mes', m$(ci.cycle, a.id)) : null, ci.limit ? line('Te queda de línea', m$(ci.available, a.id)) : null].filter(Boolean) : [];
+  const fix = async () => {
+    const t = await textBox(`¿Cuánto hay de verdad en ${a.name}? Se corrige el saldo sin tocar tu historial.`, centsToInput(cur)); if (t === null) return;
+    const v = parseAmount(t); if (v === null) return toast('Monto inválido', 'bad');
+    a.initial = (a.initial || 0) + (v - accountBalances(st)[a.id]); st.settings.balancesSet = true; commit('Saldo corregido');
+  };
+  return { title: a.name, action: headBtn('edit', 'Editar', () => go('accountEdit', { id: a.id })), body: [
+    h('div', { class: 'sumup' }, h('small', null, ci ? 'Debes' : 'Tienes'), h('strong', { class: 'num' + (!ci && cur < 0 ? ' neg' : '') }, m$(ci ? ci.owed : cur, a.id)),
+      a.currency === 'USD' && usdRate(st) ? h('small', null, `${money(balToPEN(st, a, ci ? ci.owed : cur))} en soles`) : null),
+    lines.length ? card(lines) : null,
+    ci && ci.owed ? btn('Pagar la tarjeta', () => go('edit', { payCard: a.id, amount: ci.statement || ci.owed }), 'primary block') : null,
+    h('div', { class: 'menu mtop' }, act('list', '#0E6E68', 'Ver sus movimientos', () => { ui.txFilter = { q: '', month: monthKey(today()), cat: '', acc: a.id, type: '' }; tab('txns'); }),
+      act('scale', '#C2861A', ci ? 'Corregir lo que debes' : 'Corregir el saldo', ci ? () => go('accountEdit', { id: a.id }) : fix))] };
 };
 function rateCard() {
   const inp = h('input', { inputmode: 'decimal', value: usdRate(st) ? String(usdRate(st)) : '', placeholder: 'Ej: 3.75' });
@@ -765,22 +785,19 @@ VIEWS.accountEdit = (p) => {
   const err = h('p', { class: 'err' });
   const used = a && (st.txns.some(t => t.accountId === a.id || t.toAccountId === a.id) || (a.holdings || []).length);
   const seg = (opts, key, onPick) => h('div', { class: 'seg' }, opts.map(([k, l]) => h('button', { type: 'button', class: F[key] === k ? 'on' : '', onclick: () => { F[key] = k; onPick?.(); render(); } }, l)));
-  const line = (l, v) => h('div', { class: 'cardline' }, h('span', null, l), h('strong', null, v));
   return { title: a ? a.name : credit ? 'Nueva tarjeta' : invest ? 'Nueva inversión' : 'Nueva cuenta', body: [
-    ci ? card(line('Debes en total', m$(ci.owed, a.id)), ci.due ? [line(`Facturado, paga el ${shortDate(ci.due)}`, m$(ci.statement, a.id)), line('Este ciclo, se factura después', m$(ci.cycle, a.id))] : null, ci.limit ? line('Libre de tu línea', m$(ci.available, a.id)) : null) : null,
-    a && !ci && a.currency === 'USD' && usdRate(st) ? h('p', { class: 'muted small center' }, `Hoy son ${money(balToPEN(st, a, cur))} en soles`) : null,
     a ? null : seg([['normal', 'Cuenta'], ['credit', 'Tarjeta'], ['invest', 'Inversión']], 'kind'),
     field('Nombre', name, a ? null : 'Solo un nombre: nunca pongas números de tarjeta o de cuenta.'),
     used ? h('p', { class: 'muted small' }, `Moneda: ${F.cur === 'USD' ? 'dólares (US$)' : 'soles (S/)'}`) : field('Moneda', seg([['PEN', 'Soles S/'], ['USD', 'Dólares US$']], 'cur')),
     F.cur === 'USD' && !usdRate(st) ? rateCard() : null,
     credit ? [
       h('div', { class: 'row gap' }, field('Día de corte', closeDay), field('Día de pago', dueDay)),
-      field('Facturado: deuda del último estado de cuenta', billed, 'Lo que te toca pagar en la próxima fecha de pago (sale en tu estado de cuenta).'),
-      field('Consumos del ciclo actual', cycle, 'Lo que gastaste después del último corte y aún no se factura.'),
-      field('Línea de crédito (opcional)', limit, 'Para ver cuánto te queda disponible.')]
+      field('Facturado en tu último estado de cuenta', billed),
+      field('Gastado después de ese corte', cycle),
+      field('Línea de crédito (opcional)', limit)]
       : invest ? h('p', { class: 'muted small' }, 'Después de guardar, agregas lo que tienes (por ejemplo cada acción o fondo) con cuánto pusiste y cuánto vale hoy. El valor lo actualizas tú; la app no se conecta a ningún sitio.')
       : field(a ? 'Saldo real hoy' : 'Saldo inicial', real, a ? 'Si no coincide con lo que tienes de verdad, escribe el monto real y se ajusta sin tocar tu historial.' : null),
-    field('Color', swatches(() => F.color, c => { F.color = c; })), err,
+    fold('Color', swatches(() => F.color, c => { F.color = c; })), err,
     btn('Guardar', () => {
       const n = name.value.trim();
       if (!n) return (err.textContent = 'Ponle un nombre.');

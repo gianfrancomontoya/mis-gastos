@@ -152,3 +152,9 @@ test('los topes se ponen, cambian y quitan sin ver todas las categorías', async
   const a = await demo(); const doc = a.w.document; await a.toca('Más'); await a.toca('Presupuestos'); const n = doc.querySelectorAll('.budget').length; const pon = async v => { const i = doc.querySelector('.modal input[type=text]'); i.value = v; await a.toca('Guardar', 250); };
   doc.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.toca('Salud', 250); await pon('50'); assert.equal(doc.querySelectorAll('.budget').length, n + 1); await a.toca(/^Salud/); await pon(''); assert.equal(doc.querySelectorAll('.budget').length, n);
 });
+
+test('tocar una cuenta la muestra; editarla o ver sus movimientos queda a un toque', async () => {
+  const a = await demo(); const doc = a.w.document; await a.toca('Más'); await a.toca('Cuentas'); await a.toca(/Visa Oro/);
+  assert.match(a.pantalla(), /Debes/); assert.equal(doc.querySelectorAll('main input').length, 0, 'mirar no es editar'); assert.ok(doc.querySelector('.tabs'));
+  await a.toca('Ver sus movimientos'); assert.match(doc.querySelector('.found').textContent, /Visa Oro/); assert.deepEqual(a.errores, []);
+});
