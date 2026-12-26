@@ -408,3 +408,6 @@ button.debt.tap:first-of-type { border-top: 0; }
 button.debt.tap:active { opacity: .7; }
 button.debt.tap > svg, button.debt.tap .chev { color: var(--muted); flex: none; }
 .ask-ex { margin: 0 0 12px; } .ask-ex .chip { font-weight: 600; color: var(--muted); }
+/* Nombres largos de categoría: hasta 2 líneas con guion, sin "…" */
+.cat .cn { white-space: normal; -webkit-hyphens: auto; hyphens: auto; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.12; }
+.cat.more { border: 1.5px dashed var(--line); }
