@@ -222,6 +222,21 @@ export function exportCsv(st) {
   return '\uFEFF' + L.join('\r\n') + '\r\n';
 }
 
+// ---------- Exportar e importar TODO en formato abierto (JSON, ver DATOS.md) ----------
+export function exportJson(st) {
+  const { lock, ...datos } = st; // el bloqueo de esta copia nunca sale
+  return JSON.stringify({ formato: 'mis-gastos', version: 1, exportado: new Date().toISOString(), esquema: 'Ver DATOS.md en el repositorio mis-gastos', datos }, null, 1);
+}
+// Devuelve { state, createdAt }, o null si es otro archivo (por ejemplo un respaldo cifrado).
+export function readExport(text) {
+  let f; try { f = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error('El archivo no es un respaldo de Mis Gastos.'); }
+  if (f?.formato !== 'mis-gastos') return null;
+  if (f.version !== 1) throw new Error('Este archivo es de una versión más nueva de la app.');
+  const { lock, ...d } = f.datos || {}; const lista = k => Array.isArray(d[k]);
+  if (!['txns', 'accounts', 'categories', 'debts'].every(lista) || !d.txns.every(t => t && t.id && validIso(t.date) && Number.isInteger(t.amount))) throw new Error('El archivo está incompleto o dañado: no se cambió nada.');
+  return { state: d, createdAt: typeof f.exportado === 'string' ? f.exportado : new Date().toISOString() };
+}
+
 // ---------- Splitwise (CSV de "Exportar como hoja de cálculo") ----------
 // Columnas: Date, Description, Category, Cost, Currency, <Persona 1>, <Persona 2>, ...
 // La fila "Total balance" trae el saldo final de cada uno (positivo = le deben).

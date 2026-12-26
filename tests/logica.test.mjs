@@ -1,0 +1,37 @@
+// Reglas de dinero: lo que cuenta como gasto, deudas, tarjetas, cuotas, dólares e importaciones.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { webcrypto } from 'node:crypto';
+globalThis.crypto ??= webcrypto;
+const raiz = path.resolve(import.meta.dirname, '..'); const mod = f => import(pathToFileURL(path.join(raiz, 'js', f)).href);
+const m = await mod('model.js'), io = await mod('io.js'), u = await mod('util.js'), c = await mod('crypto.js');
+const base = () => { const st = m.newState(); return { st, ef: st.accounts[0], ya: st.accounts[1], cat: n => m.findCategory(st, n, 'expense').id }; };
+
+test('montos: céntimos exactos con punto, coma y S/', () => { assert.equal(u.parseAmount('15.50'), 1550); assert.equal(u.parseAmount('15,50'), 1550); assert.equal(u.parseAmount('S/ 1234.05'), 123405); assert.equal(u.parseAmount('hola'), null); });
+test('una transferencia no es gasto ni ingreso', () => { const { st, ef, ya } = base(); m.addTxn(st, { type: 'transfer', amount: 1000, date: '2026-12-01', accountId: ef.id, toAccountId: ya.id });
+  const t = m.monthTotals(st, '2026-12'); assert.equal(t.exp, 0); assert.equal(t.inc, 0); assert.equal(m.accountBalances(st)[ya.id], 1000); assert.equal(m.accountBalances(st)[ef.id], -1000); });
+test('en un gasto dividido solo cuenta tu parte y lo demás te lo deben', () => { const { st, ya } = base(); io.applyPaste(st, io.parsePaste(st, '2026-12-18 | gasto | 90 | Restaurante | Yape | Cena | dividir: Ana, Luis'));
+  assert.equal(m.monthTotals(st, '2026-12').exp, 3000); assert.equal(m.accountBalances(st)[ya.id], -9000); assert.deepEqual(m.peopleBalances(st).map(p => p.owedToMe), [3000, 3000]); });
+test('que te devuelvan plata no es ingreso', () => { const { st, ef } = base(); st.debts.push({ id: 'd', person: 'Ana', direction: 'owed_to_me', amount: 5000, date: '2026-12-01', payments: [] });
+  m.settlePerson(st, 'Ana', 5000, ef.id, '2026-12-10'); assert.equal(m.monthTotals(st, '2026-12').inc, 0); assert.equal(m.accountBalances(st)[ef.id], 5000); assert.equal(m.peopleBalances(st).length, 0); });
+test('mensaje de deuda con su cuenta y etiquetas', () => { const { st } = base(); const d = (id, dir, amount, note, date) => st.debts.push({ id, person: 'Ana', direction: dir, amount, note, date, payments: [] });
+  d('1', 'owed_to_me', 10000, 'Deuda anterior', '2026-12-01'); d('2', 'owed_to_me', 2050, 'entrada', '2026-12-02'); d('3', 'i_owe', 1000, 'taxi', '2026-12-03');
+  assert.equal(m.debtMessage(st, 'ana').text, '100 + 20.5 - 10 = 110.5\nDeuda anterior + entrada - taxi'); });
+test('tarjeta: separa lo facturado del ciclo actual y pagarla no es gasto', () => { const { st, ef, cat } = base(); const v = { id: 'v', name: 'Visa', kind: 'credit', initial: 0, limit: 500000, closeDay: 15, dueDay: 5 }; st.accounts.push(v);
+  m.addTxn(st, { type: 'expense', amount: 10000, date: '2026-12-10', accountId: 'v', categoryId: cat('Comida') }); m.addTxn(st, { type: 'expense', amount: 4000, date: '2026-12-20', accountId: 'v', categoryId: cat('Comida') });
+  let i = m.creditInfo(st, v, '2026-12-26'); assert.equal(i.statement, 10000); assert.equal(i.cycle, 4000); assert.equal(i.due, '2027-01-05');
+  m.addTxn(st, { type: 'transfer', amount: 10000, date: '2026-12-26', accountId: ef.id, toAccountId: 'v' }); i = m.creditInfo(st, v, '2026-12-26'); assert.equal(i.statement, 0); assert.equal(i.owed, 4000); assert.equal(m.monthTotals(st, '2026-12').exp, 14000); });
+test('dólares: se suman en soles con el tipo de cambio del movimiento', () => { const { st, cat } = base(); st.settings.usdRate = 4; st.accounts.push({ id: 'u', name: 'USD', currency: 'USD', initial: 0 });
+  m.addTxn(st, { type: 'expense', amount: 1000, rate: 3.75, date: '2026-12-01', accountId: 'u', categoryId: cat('Otros') }); assert.equal(m.monthTotals(st, '2026-12').exp, 3750); });
+test('cuotas: la última puede ser distinta y se registran por mes', () => { const { st, ef, cat } = base(); const pl = { id: 'p', dir: 'pay', withKind: 'person', person: 'Ana', name: 'X', n: 3, per: 3333, lastPer: 3334, firstDate: '2026-10-31', categoryId: cat('Otros'), paid: {} }; st.plans.push(pl);
+  assert.deepEqual(m.planCuotas(pl).map(x => x.date), ['2026-10-31', '2026-11-30', '2026-12-31']); assert.equal(m.planRemaining(pl), 10000); m.payCuota(st, pl, 0, { amount: 3333, accountId: ef.id, date: '2026-10-31' }); assert.equal(m.planRemaining(pl), 6667); });
+test('Monefy: importa y al repetir el archivo no duplica', () => { const { st } = base(); const csv = 'date,account,category,amount,currency,converted amount,currency,description\n01/12/2026,Efectivo,Comida,-12.50,PEN,-12.50,PEN,pan\n01/12/2026,Efectivo,Comida,-12.50,PEN,-12.50,PEN,pan\n';
+  io.applyImport(st, io.planImport(st, io.parseMonefy(csv).rows, 'monefy')); assert.equal(st.txns.length, 2); const p = io.planImport(st, io.parseMonefy(csv).rows, 'monefy'); assert.equal(p.toAdd.length, 0); assert.equal(p.dupes, 2); });
+test('Splitwise: lee el saldo final (formato supuesto, sin archivo real)', () => { const r = io.parseSplitwise('Date,Description,Category,Cost,Currency,Ana,Luis\n2026-12-01,Cena,Food,10.00,PEN,5.00,-5.00\n,Total balance,,,PEN,5.00,-5.00\n'); assert.deepEqual(r.bal, { Ana: 500, Luis: -500 }); });
+test('CSV: un texto que empieza con = no se vuelve fórmula en Excel', () => { const { st, ef, cat } = base(); m.addTxn(st, { type: 'expense', amount: 100, date: '2026-12-01', accountId: ef.id, categoryId: cat('Comida'), note: '=1+1' }); assert.match(io.exportCsv(st), /'=1\+1/); });
+test('cifrado: PIN malo no abre y el respaldo dañado se rechaza', async () => { const v = await c.createVault('739204'); await assert.rejects(c.unlockVault('739205', v.meta)); const b = JSON.parse(await c.makeBackup('clave de prueba', { a: 1 }));
+  assert.deepEqual((await c.openBackup('clave de prueba', JSON.stringify(b))).state, { a: 1 }); b.ct = 'AAAA' + b.ct.slice(4); await assert.rejects(c.openBackup('clave de prueba', JSON.stringify(b)), /incorrecta o archivo dañado/); });
+test('archivo abierto: rechaza lo dañado y deja pasar los respaldos cifrados a su propio camino', async () => { const { st } = base(); assert.equal(io.readExport(io.exportJson(st)).state.accounts.length, 3); assert.equal(io.readExport(await c.makeBackup('clave de prueba', st)), null);
+  assert.throws(() => io.readExport('{"formato":"mis-gastos","version":1,"datos":{"txns":[]}}'), /incompleto/); assert.throws(() => io.readExport('{"formato":"mis-gastos","version":9}'), /más nueva/); assert.throws(() => io.readExport('hola'), /no es un respaldo/); });

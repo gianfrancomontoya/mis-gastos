@@ -2,5 +2,7 @@
 *.csv
 *.json
 !manifest.webmanifest
+!tests/package.json
 mis-gastos-respaldo-*
+node_modules
 .DS_Store

@@ -4,12 +4,12 @@ import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBack
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, incomeByCat, budgetStatus, debtOpen, peopleBalances, knownPeople,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts,
   planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, commitments, payCuota, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt } from './model.js';
-import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, parseSplitwise } from './io.js';
+import { parseMonefy, planImport, applyImport, parsePaste, applyPaste, exportCsv, exportJson, readExport, parseSplitwise } from './io.js';
 import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.3.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -655,7 +655,7 @@ VIEWS.edit = (p) => {
     field('Nota', note),
     splitBox, err,
     editing ? btn('Borrar movimiento', del, 'danger block') : null,
-    editing?.source ? h('p', { class: 'muted small center' }, `Origen: ${editing.source === 'monefy' ? 'importado de Monefy' : editing.source === 'claude' ? 'pegado desde Claude' : editing.source === 'fijo' ? 'gasto fijo confirmado' : 'registro manual'}`) : null],
+    editing?.source ? h('p', { class: 'muted small center' }, `Origen: ${editing.source === 'monefy' ? 'importado de Monefy' : editing.source === 'claude' ? 'registrado con una IA' : editing.source === 'fijo' ? 'gasto fijo confirmado' : 'registro manual'}`) : null],
     bottom: btn(editing ? 'Guardar cambios' : 'Guardar', submit, 'primary big'), focus: !editing && !p._focused && !F.amount ? (p._focused = true, amt) : null };
 };
 function lastAccount() { const id = st.settings.lastAccountId; const a = id && byId(st.accounts, id); return (a && !a.archived && a.kind !== 'invest') ? id : moneyAccs()[0]?.id || ''; }
@@ -721,7 +721,7 @@ VIEWS.more = () => {
     h('h2', { class: 'sec' }, 'Tus datos'),
     h('div', { class: 'menu' },
       item('hard-drive-download', '#1E8A60', 'Respaldo y exportar', 'backup', st.settings.lastBackupAt ? `Último: ${shortDate(st.settings.lastBackupAt.slice(0, 10))}` : 'Aún no tienes respaldo'),
-      item('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde Claude', 'paste', 'Varias líneas de golpe'),
+      item('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde tu IA', 'paste', 'Varias líneas de golpe'),
       item('download', '#A0715A', 'Importar historial', 'import', 'Desde Monefy o desde esta app (CSV)')),
     h('h2', { class: 'sec' }, 'App'),
     h('div', { class: 'menu' },
@@ -1331,7 +1331,7 @@ VIEWS.import = (p) => {
   return { title: 'Importar historial', body };
 };
 
-// ================= Pegar desde Claude =================
+// ================= Pegar desde una IA (Claude u otra) =================
 const FORMAT_HELP = [
   'Un movimiento por línea, con los campos separados por |',
   'fecha | gasto | monto | categoría | cuenta | nota',
@@ -1342,6 +1342,14 @@ const FORMAT_HELP = [
   'Para dividir un gasto, agrega al final: | dividir: Ana 30, Luis 30',
   'o en partes iguales contigo: | dividir: Ana, Luis',
   'La fecha puede ser 2026-12-20, hoy o ayer.'];
+async function copyText(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('No se pudo copiar en este navegador', 'bad'); } }
+// Instrucciones para que cualquier IA convierta lo que él cuenta en líneas que esta app entiende
+function aiInstructions() {
+  return ['Eres el asistente de mi app de gastos. Cuando te cuente lo que gasté o recibí, conviértelo en movimientos con este formato exacto y dame solo las líneas, en un bloque de código:',
+    ...FORMAT_HELP, 'Montos con punto decimal y sin símbolo. Pagar una tarjeta de crédito es una transferencia hacia la tarjeta, no un gasto.',
+    `Categorías de gasto (usa solo estas): ${activeCats('expense').map(c => c.name).join(', ')}.`, `Categorías de ingreso: ${activeCats('income').map(c => c.name).join(', ')}.`,
+    `Cuentas: ${moneyAccs().map(a => a.name).join(', ')}.`, 'Si falta el monto, la cuenta o la categoría, pregúntame antes de inventarlo.'].join('\n');
+}
 // ================= Pídele a Claude (solo dentro de tu cuenta de Claude) =================
 function financeSummary() {
   const mk = monthKey(today()); const months = [0, 1, 2, 3, 4, 5].map(i => shiftMonth(mk, -i));
@@ -1410,7 +1418,7 @@ VIEWS.paste = (p) => {
   ta.addEventListener('input', () => { p._text = ta.value; });
   const parsed = p._parsed;
   const body = [
-    p._note ? h('div', { class: 'note' }, 'Claude: ' + p._note) : h('p', { class: 'muted' }, CLOUD ? 'Pega aquí varias líneas en el formato de abajo. Revisas antes de guardar.' : 'Cuéntale a Claude tus gastos en el chat, copia el texto que te da y pégalo aquí. Revisas antes de guardar.'),
+    p._note ? h('div', { class: 'note' }, 'Claude: ' + p._note) : h('p', { class: 'muted' }, CLOUD ? 'Pega aquí varias líneas en el formato de abajo. Revisas antes de guardar.' : 'Cuéntale tus gastos a la IA que uses (Claude u otra), copia el texto que te da y pégalo aquí. Revisas antes de guardar.'),
     undoBox(),
     ta,
     h('div', { class: 'row gap' },
@@ -1430,23 +1438,24 @@ VIEWS.paste = (p) => {
         save(); toast(`Guardados ${r.n} movimientos`); ui.stack.pop(); render();
       }, 'primary block') : null));
   }
+  if (!CLOUD && !parsed) body.push(card(h('h2', null, 'Primera vez con una IA'),
+    h('p', { class: 'muted small' }, 'Pásale estas instrucciones una vez y luego escríbele tus gastos como te salgan. Llevan los nombres de tus categorías y cuentas, sin montos.'),
+    btn('Copiar instrucciones para la IA', () => copyText(aiInstructions(), 'Instrucciones copiadas'), 'block'),
+    h('p', { class: 'muted small' }, 'Para que analice tus números, cópiale este resumen. Incluye tus saldos y totales del mes: pégalo solo donde confíes.'),
+    btn('Copiar resumen para analizar', () => copyText(financeSummary(), 'Resumen copiado'), 'block')));
   body.push(h('details', { class: 'help' }, h('summary', null, 'Formato'), FORMAT_HELP.map(l => h('p', { class: 'mono small' }, l)),
     h('p', { class: 'small muted' }, 'Tus categorías: ' + activeCats('expense').map(c => c.name).join(', ') + '. Ingresos: ' + activeCats('income').map(c => c.name).join(', ') + '. Cuentas: ' + activeAccs().map(a => a.name).join(', ') + '.')));
-  return { title: CLOUD ? (p._note !== undefined || parsed ? 'Revisa y guarda' : 'Pegar movimientos') : 'Pegar desde Claude', body };
+  return { title: CLOUD ? (p._note !== undefined || parsed ? 'Revisa y guarda' : 'Pegar movimientos') : 'Pegar desde tu IA', body };
 };
 
 // ================= Respaldo =================
-function exportJson() {
-  const { lock, ...data } = st;
-  return JSON.stringify({ formato: 'mis-gastos', version: 1, exportado: new Date().toISOString(), esquema: 'Ver DATOS.md en el repositorio mis-gastos', datos: data }, null, 1);
-}
 VIEWS.backup = (p) => {
   if (CLOUD) return { title: 'Respaldo y exportar', body: [
     card(h('h2', null, 'Tus datos están en tu cuenta de Claude'), h('p', { class: 'muted small' }, 'Se guardan solos en cada cambio. Si un día quieres llevarlos a otra app o a otra IA, exporta todo: son archivos abiertos (JSON y CSV) que cualquier programa puede leer.'),
-      btn('Exportar todo (JSON)', async () => { if (await downloadFile(`mis-gastos-${today()}.json`, exportJson(), 'application/json')) { st.settings.lastBackupAt = new Date().toISOString(); commit('Exportado'); } }, 'primary block'),
+      btn('Exportar todo (JSON)', async () => { if (await downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json')) { st.settings.lastBackupAt = new Date().toISOString(); commit('Exportado'); } }, 'primary block'),
       btn('Exportar movimientos (CSV)', () => downloadFile(`mis-gastos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block'),
       h('p', { class: 'muted small' }, 'Estos archivos no están cifrados: guárdalos en un lugar tuyo.')),
-    card(h('h2', null, 'Traer datos de la app del iPhone'), h('p', { class: 'muted small' }, 'Abre el respaldo cifrado que hiciste en la app anterior (Más → Respaldo) con su contraseña. Reemplaza lo que hay aquí.'),
+    card(h('h2', null, 'Traer datos de la app del iPhone'), h('p', { class: 'muted small' }, 'Abre el respaldo cifrado que hiciste en la app del iPhone (con su contraseña) o un archivo de "Exportar todo (JSON)". Reemplaza lo que hay aquí.'),
       btn('Restaurar un respaldo', () => go('restore'), 'block'),
       h('p', { class: 'muted small' }, 'También puedes importar el CSV de Monefy o el CSV que exporta esta app desde Más → Importar; los repetidos se saltan solos.')),
     card(h('h2', null, 'Respaldo cifrado (opcional)'), h('p', { class: 'muted small' }, 'Un archivo protegido con contraseña, por si quieres una copia fuera de Claude.'),
@@ -1482,7 +1491,8 @@ VIEWS.backup = (p) => {
       field('Recordarme hacer respaldo cada', select([[7, '7 días'], [14, '14 días'], [30, '30 días']], st.settings.backupEveryDays || 7, v => { st.settings.backupEveryDays = +v; commit('Guardado'); }))),
     card(h('h2', null, 'Restaurar respaldo'), h('p', { class: 'muted small' }, 'Reemplaza todo lo que hay en esta app por el contenido del respaldo.'),
       btn('Elegir archivo de respaldo', () => go('restore'), 'block')),
-    card(h('h2', null, 'Exportar CSV (sin cifrar)'), h('p', { class: 'muted small' }, 'Para abrir en Excel o Google Sheets. Ojo: este archivo NO está cifrado; cualquiera que lo tenga puede leer tus movimientos. Bórralo cuando termines.'),
+    card(h('h2', null, 'Llevar tus datos a otro lado'), h('p', { class: 'muted small' }, 'El JSON trae todo y se puede volver a abrir aquí; el CSV trae los movimientos para Excel o Google Sheets. Ojo: estos archivos NO están cifrados; cualquiera que los tenga puede leer tus movimientos. Bórralos cuando termines.'),
+      btn('Exportar todo (JSON) sin cifrar', () => downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json'), 'block'),
       btn('Exportar CSV sin cifrar', () => downloadFile(`mis-gastos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block'))] };
 };
 VIEWS.restore = (p) => {
@@ -1490,7 +1500,8 @@ VIEWS.restore = (p) => {
   const err = h('p', { class: 'err' });
   const info = p._file ? h('p', null, `Archivo: ${p._file.name}`) : null;
   return { title: 'Restaurar', body: [
-    btn(p._file ? 'Elegir otro archivo' : 'Elegir archivo', async () => { const f = await readFile('.json,application/json'); if (f) { p._file = f; delete p._open; render(); } }, p._file ? 'block' : 'primary block'),
+    h('p', { class: 'muted' }, 'Sirve el respaldo cifrado (te pide su contraseña) o el archivo de "Exportar todo (JSON)". Reemplaza lo que hay aquí.'),
+    btn(p._file ? 'Elegir otro archivo' : 'Elegir archivo', async () => { const f = await readFile('.json,application/json'); if (f) { p._file = f; delete p._open; try { const x = readExport(f.text); if (x) p._open = x; render(); } catch (e) { delete p._file; render(); toast(e.message, 'bad'); } } }, p._file ? 'block' : 'primary block'),
     info, p._file && !p._open ? [pw, err, btn('Abrir respaldo', async () => {
       err.textContent = '';
       try { p._open = await openBackup(pw.value, p._file.text); pw.value = ''; render(); } catch (e) { err.textContent = e.message; }
@@ -1585,7 +1596,7 @@ VIEWS.about = () => CLOUD ? { title: 'Cómo funciona', body: [card(
   h('h2', null, 'Llevártelos a otro lado'), h('p', null, 'En Más → Respaldo y exportar bajas todo en JSON y CSV, archivos abiertos que cualquier programa o IA puede leer.'))] } : ({ title: 'Cómo funciona', body: [card(
   h('h2', null, 'Tus datos'), h('p', null, 'Viven solo en este iPhone, dentro de esta app, cifrados con tu PIN. No hay cuenta, servidor ni internet de por medio: la app funciona sin conexión.'),
   h('h2', null, 'Respaldos'), h('p', null, 'Si borras la app del inicio, limpias los datos de Safari o pierdes el teléfono, tus datos se van con él. Haz un respaldo cifrado cada cierto tiempo y guárdalo en Archivos o iCloud Drive.'),
-  h('h2', null, 'Claude'), h('p', null, 'Claude no puede ver ni escribir en esta app. Te ayuda generando texto que tú pegas en "Pegar desde Claude", y siempre revisas antes de guardar.'),
+  h('h2', null, 'Tu IA'), h('p', null, 'Ninguna IA puede ver ni escribir en esta app. La que uses (Claude u otra) te ayuda generando texto que tú pegas en "Pegar desde tu IA", y siempre revisas antes de guardar.'),
   h('h2', null, 'Actualizaciones'), h('p', null, 'Cuando haya una versión nueva aparecerá un aviso abajo. Actualizar no toca tus datos.'))] });
 
 // ================= Actualizaciones (service worker) =================

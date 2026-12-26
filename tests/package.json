@@ -1,0 +1,9 @@
+{
+  "name": "mis-gastos-pruebas",
+  "private": true,
+  "type": "module",
+  "description": "Pruebas de Mis Gastos. La app no usa nada de esto: no tiene dependencias.",
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=22" },
+  "devDependencies": { "fake-indexeddb": "^6.2.9", "jsdom": "^31.3.0" }
+}

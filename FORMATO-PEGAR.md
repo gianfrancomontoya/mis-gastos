@@ -1,7 +1,8 @@
-# Formato "Pegar desde Claude" (Mis Gastos v1)
+# Formato "Pegar desde tu IA" (Mis Gastos v1)
 
-Claude genera estas líneas en el chat; Gianfranco las copia y las pega en
-**Más → Pegar desde Claude**. La app muestra una vista previa y nada se guarda
+Cualquier IA (Claude u otra) genera estas líneas en el chat; el dueño de la app las
+copia y las pega en **Más → Pegar desde tu IA**. Ahí mismo, "Copiar instrucciones
+para la IA" copia este formato con sus categorías y cuentas. La app muestra una vista previa y nada se guarda
 hasta que él toca "Guardar".
 
 Un movimiento por línea, campos separados por `|`. Líneas vacías o que empiezan
@@ -43,7 +44,7 @@ Servicios, Salud, Higiene, Ropa, Entretenimiento, Comunicaciones, Regalos,
 Deportes, Mascotas, Viajes, Educación, Otros. Ingresos: Sueldo, Trabajos extra,
 Regalos recibidos, Otros ingresos. Cuentas por defecto: Efectivo, Yape, Tarjeta
 de débito. Él puede haber creado, renombrado o unido otras: si no estás seguro,
-pregúntale o pídele que mire la lista al pie de la pantalla "Pegar desde Claude".
+pregúntale o pídele que mire la lista al pie de la pantalla "Pegar desde tu IA".
 
 Ejemplo:
 

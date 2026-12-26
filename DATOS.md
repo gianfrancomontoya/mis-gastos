@@ -124,9 +124,11 @@ escribir números de tarjeta o de cuenta, o registrar algo que él no dijo.
 
 - **Más → Respaldo y exportar → Exportar todo (JSON)**: archivo
   `{ "formato": "mis-gastos", "version": 1, "exportado": ..., "datos": <estado completo sin lock> }`.
-  Es el estado descrito arriba, legible por cualquier programa.
+  Es el estado descrito arriba, legible por cualquier programa. Desde la 2.3.0 la app también
+  lo vuelve a abrir (Restaurar), y `tools/leer_exportacion.py` lo convierte en tablas CSV sin usar la app.
 - **Exportar movimientos (CSV)**: columnas
   `fecha, tipo, cuenta, cuenta_destino, categoria, monto, moneda, mi_parte, monto_recibido, nota`
-  (montos con punto decimal). La app puede volver a importar este CSV sin duplicar.
+  (montos con punto decimal). La app puede volver a importar
+  sus gastos e ingresos sin duplicar, pero no transferencias, deudas, cuotas ni metas: para mover todo, usar el JSON.
 - **Respaldo cifrado** (opcional): el mismo estado cifrado con una contraseña,
   compatible entre la app del iPhone y la versión de Claude.
