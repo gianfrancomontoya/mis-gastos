@@ -84,3 +84,8 @@ test('si se cae la conexión, la app lo dice, guarda después y lo confirma', as
   assert.match(a.pantalla(), /Hay cambios sin guardar/); cae = false; await a.toca('Reintentar'); await espera(40); assert.doesNotMatch(a.pantalla(), /Hay cambios sin guardar/); assert.ok(desdeDocumentos(a.db.volcado()).txns.some(t => t.note === 'sin conexión'));
 });
 test.after(() => setTimeout(() => process.exit(process.exitCode), 50));
+
+test('la hoja de categorías se cierra con Escape', async () => {
+  const a = await abrir({ modo: 'solo', url: 'http://localhost/?demo=1' }); const doc = a.w.document; await a.toca('Registrar'); await a.toca('Todas'); const hoja = doc.querySelector('.sheet.tall'); assert.ok(hoja); assert.ok(hoja.contains(doc.activeElement), 'el foco entra a la hoja');
+  doc.activeElement.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await espera(250); assert.equal(doc.querySelector('.sheet.tall'), null);
+});

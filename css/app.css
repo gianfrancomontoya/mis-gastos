@@ -238,6 +238,7 @@ input.amount:focus { box-shadow: none; }
 .brow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-soft); }
 .brow:first-child { border-top: 0; }
 .brow > div { min-width: 0; }
+.brow small.bajo { display: block; margin-top: 3px; }
 .brow input { width: 118px; flex: none; text-align: right; }
 
 /* ---------- Menús y listas ---------- */
@@ -417,6 +418,9 @@ button.debt.tap > svg, button.debt.tap .chev { color: var(--muted); flex: none; 
   .toast.bad { color: #2b0f08; }
   .apill .ad svg { filter: saturate(1.1) brightness(1.4); }
   .apill .ad::before { opacity: .2; }
+  .btn.wa { color: #04240f; }
+  .seg button.on { background: #2a414d; }
+  ::placeholder { color: var(--muted); opacity: 1; }
 }
 .updbar.pend { border-color: var(--warn); }
 input.amount:disabled { opacity: .7; -webkit-text-fill-color: var(--text); }

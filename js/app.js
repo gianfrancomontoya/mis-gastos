@@ -9,7 +9,7 @@ import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.4.1';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -529,7 +529,9 @@ function sheet(title, content) {
   ov.close = () => { if (ov._c) return; ov._c = 1; ov.classList.add('out'); setTimeout(() => ov.remove(), 160); try { prev?.focus?.({ preventScroll: true }); } catch {} };
   ov.addEventListener('click', e => { if (e.target === ov) ov.close(); });
   ov.addEventListener('keydown', e => { if (e.key === 'Escape') ov.close(); });
-  document.body.appendChild(ov); return ov;
+  document.body.appendChild(ov);
+  try { ov.querySelector('.sheet-h button').focus({ preventScroll: true }); } catch {} // sin foco dentro, Escape no llega a la hoja
+  return ov;
 }
 VIEWS.edit = (p) => {
   const editing = p.id ? byId(st.txns, p.id) : null;
@@ -773,7 +775,7 @@ VIEWS.accounts = () => {
         h('small', { class: 'l2' }, [ci.due ? `Este ciclo ${m$(ci.cycle, a.id)}` : '', ci.limit ? `libre ${m$(ci.available, a.id)}` : ''].filter(Boolean).join(' · ') || null)];
       right = h('span', { class: ci.owed ? 'neg num' : 'num' }, ci.owed ? m$(ci.owed, a.id) : 'sin deuda');
     } else if (ii) {
-      sub = `Invertido ${m$(ii.invested, a.id)} · ${ii.gain >= 0 ? 'ganas' : 'pierdes'} ${m$(Math.abs(ii.gain), a.id)} (${(ii.pct * 100).toFixed(1)}%)`;
+      sub = [h('small', { class: 'l2' }, `Invertido ${m$(ii.invested, a.id)} · ${ii.gain >= 0 ? 'ganas' : 'pierdes'} ${m$(Math.abs(ii.gain), a.id)} (${(ii.pct * 100).toFixed(1)}%)`)];
       right = h('span', { class: 'num' }, m$(ii.value, a.id));
     } else {
       sub = a.currency === 'USD' && usdRate(st) ? `≈ ${money(balToPEN(st, a, bal[a.id]))}` : null;
@@ -1229,7 +1231,7 @@ VIEWS.budgets = () => {
         commit('Presupuesto guardado');
       });
       const a = avg(c.id);
-      return h('div', { class: 'brow' }, h('div', null, h('div', { class: 'lbl-i' }, tile(catGlyph(c), c.color, 'sm'), c.name), h('small', { class: 'muted' }, `Este mes ${money(byCat[c.id] || 0)}${a ? ` · prom. 3 meses ${money(a)}` : ''}`)), inp);
+      return h('div', { class: 'brow' }, h('div', null, h('div', { class: 'lbl-i' }, tile(catGlyph(c), c.color, 'sm'), c.name), h('small', { class: 'muted bajo' }, `Este mes ${money(byCat[c.id] || 0)}${a ? ` · prom. 3 meses ${money(a)}` : ''}`)), inp);
     }))] };
 };
 
