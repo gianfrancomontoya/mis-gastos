@@ -9,7 +9,7 @@ import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.4.1';
+const APP_VERSION = '2.4.2';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -1493,11 +1493,11 @@ VIEWS.backup = (p) => {
     card(h('h2', null, 'Traer datos de la app del iPhone'), h('p', { class: 'muted small' }, 'Abre el respaldo cifrado que hiciste en la app del iPhone (con su contraseña) o un archivo de "Exportar todo (JSON)". Reemplaza lo que hay aquí.'),
       btn('Restaurar un respaldo', () => go('restore'), 'block'),
       h('p', { class: 'muted small' }, 'También puedes importar el CSV de Monefy o el CSV que exporta esta app desde Más → Importar; los repetidos se saltan solos.')),
-    card(h('h2', null, 'Respaldo cifrado (opcional)'), h('p', { class: 'muted small' }, 'Un archivo protegido con contraseña, por si quieres una copia fuera de Claude. Usa una frase larga, como cuatro palabras al azar, y no tu PIN. Si la olvidas, el respaldo no sirve.'),
+    card(h('h2', null, 'Respaldo cifrado (opcional)'), h('p', { class: 'muted small' }, 'Un archivo protegido con contraseña, por si quieres una copia fuera de Claude. Usa una frase de 10 caracteres o más, como cuatro palabras al azar, y no tu PIN. Si la olvidas, el respaldo no sirve.'),
       ...(() => {
         const q1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Contraseña del respaldo' }), q2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repítela' }); const e2 = h('p', { class: 'err' });
         if (p._backup) return [btn('Guardar archivo de respaldo', async () => { if (await downloadFile(`mis-gastos-respaldo-${today()}.json`, p._backup, 'application/json')) { delete p._backup; st.settings.lastBackupAt = new Date().toISOString(); commit('Respaldo guardado'); } }, 'primary block')];
-        const mk = btn('Crear respaldo cifrado', async () => { e2.textContent = ''; if (q1.value.length < 6) return (e2.textContent = 'Usa al menos 6 caracteres.'); if (q1.value !== q2.value) return (e2.textContent = 'No coinciden.');
+        const mk = btn('Crear respaldo cifrado', async () => { e2.textContent = ''; if (shortPhrase(q1.value)) return (e2.textContent = shortPhrase(q1.value)); if (q1.value !== q2.value) return (e2.textContent = 'No coinciden.');
           mk.disabled = true; const { lock, ...data } = st; p._backup = await makeBackup(q1.value, data); q1.value = q2.value = ''; render(); }, 'block');
         return [q1, q2, e2, mk];
       })())] };
@@ -1506,7 +1506,7 @@ VIEWS.backup = (p) => {
   const err = h('p', { class: 'err' });
   const make = btn('Crear respaldo cifrado', async () => {
     err.textContent = '';
-    if (p1.value.length < 6) return (err.textContent = 'Usa al menos 6 caracteres (mejor una frase).');
+    if (shortPhrase(p1.value)) return (err.textContent = shortPhrase(p1.value));
     if (p1.value !== p2.value) return (err.textContent = 'No coinciden.');
     make.disabled = true; make.textContent = 'Cifrando…';
     try { p._backup = await makeBackup(p1.value, st); p1.value = p2.value = ''; render(); }
@@ -1520,7 +1520,7 @@ VIEWS.backup = (p) => {
     }, 'primary block')) : null;
   return { title: 'Respaldo', body: [
     card(h('h2', null, 'Respaldo cifrado'),
-      h('p', { class: 'muted small' }, 'Es la única forma de no perder tus datos si cambias o pierdes el teléfono. El archivo está cifrado: sin la contraseña nadie puede leerlo. No uses tu PIN: el archivo sale del teléfono y un PIN se adivina probando. Mejor una frase larga, como cuatro palabras al azar. Si la olvidas, el respaldo no sirve.'),
+      h('p', { class: 'muted small' }, 'Es la única forma de no perder tus datos si cambias o pierdes el teléfono. El archivo está cifrado: sin la contraseña nadie puede leerlo. No uses tu PIN: el archivo sale del teléfono y un PIN se adivina probando. Usa una frase de 10 caracteres o más, como cuatro palabras al azar. Si la olvidas, el respaldo no sirve.'),
       st.settings.lastBackupAt ? h('p', { class: 'small' }, `Último respaldo: ${shortDate(st.settings.lastBackupAt.slice(0, 10))}`) : h('p', { class: 'small warn-t' }, 'Aún no tienes ningún respaldo.'),
       ready || [p1, p2, err, make],
       field('Recordarme hacer respaldo cada', select([[7, '7 días'], [14, '14 días'], [30, '30 días']], st.settings.backupEveryDays || 7, v => { st.settings.backupEveryDays = +v; commit('Guardado'); }))),
@@ -1530,6 +1530,9 @@ VIEWS.backup = (p) => {
       btn('Exportar todo (JSON) sin cifrar', () => downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json'), 'block'),
       btn('Exportar CSV sin cifrar', () => downloadFile(`mis-gastos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block'))] };
 };
+// Solo al crear: los respaldos de antes se abren con la contraseña que tengan, aunque sea más corta
+const MIN_PHRASE = 10;
+function shortPhrase(v) { return [...v.trim()].length < MIN_PHRASE ? `Usa al menos ${MIN_PHRASE} caracteres; mejor una frase.` : ''; }
 function usable(x) { const mal = problemIn(x.state); if (mal) throw new Error(`El archivo está dañado (${mal}): no se cambió nada.`); return x; }
 VIEWS.restore = (p) => {
   const pw = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Contraseña del respaldo' });
