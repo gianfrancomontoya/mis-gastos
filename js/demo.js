@@ -18,11 +18,13 @@ export function demoState() {
   }
   for (let m = 0; m < 4; m++) addTxn(st, { type: 'income', amount: 420000, date: `${shiftMonth(monthKey(t0), -m)}-01`, accountId: deb.id, categoryId: findCategory(st, 'Sueldo', 'income').id, note: 'Sueldo', source: 'demo' });
   addTxn(st, { type: 'expense', amount: 1599, rate: 3.75, date: addDays(t0, -3), accountId: usd.id, categoryId: C('Entretenimiento'), note: 'Suscripción', source: 'demo' });
+  const cena = addTxn(st, { type: 'expense', amount: 9000, date: t0, accountId: visa.id, categoryId: C('Restaurante'), note: 'Pizza con Luis y Ana', source: 'demo', split: { mine: 3000 } });
   st.budgets[C('Restaurante')] = 60000; st.budgets[C('Taxi')] = 30000; st.budgets[C('Comida')] = 50000;
   st.debts.push({ id: uid(), person: 'Ana', direction: 'owed_to_me', amount: 10000, date: addDays(t0, -20), note: 'Deuda anterior', payments: [] },
     { id: uid(), person: 'Ana', direction: 'owed_to_me', amount: 2050, date: addDays(t0, -6), note: 'entrada', payments: [] },
     { id: uid(), person: 'Ana', direction: 'i_owe', amount: 1000, date: addDays(t0, -4), note: 'taxi', categoryId: C('Taxi'), payments: [] },
-    { id: uid(), person: 'Luis', direction: 'owed_to_me', amount: 3000, date: addDays(t0, -2), note: 'Cena cumple', payments: [] });
+    { id: uid(), person: 'Luis', direction: 'owed_to_me', amount: 3000, date: addDays(t0, -2), note: 'Cena cumple', payments: [] },
+    ...['Ana', 'Luis'].map(person => ({ id: uid(), person, direction: 'owed_to_me', amount: 3000, date: t0, note: cena.note, txnId: cena.id, payments: [] })));
   st.plans.push({ id: uid(), dir: 'pay', withKind: 'card', accountId: visa.id, name: 'Laptop', n: 12, per: 50417, firstDate: `${shiftMonth(monthKey(t0), -5)}-28`, categoryId: C('Casa'), paid: { 0: { before: true }, 1: { before: true }, 2: { before: true }, 3: { before: true }, 4: { before: true } } },
     { id: uid(), dir: 'pay', withKind: 'person', person: 'Mamá', name: 'Celular', n: 6, per: 15000, firstDate: addDays(t0, -2), categoryId: C('Comunicaciones'), paid: {} });
   st.goals.push({ id: uid(), name: 'Fondo de emergencia', target: 1000000, deadline: `${shiftMonth(monthKey(t0), 8)}-28`, entries: [{ date: t0, amount: 230000 }] });

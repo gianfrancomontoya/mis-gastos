@@ -32,7 +32,7 @@ La app no depende de Claude: es HTML, CSS y JavaScript sin compilación ni depen
 1. En la versión de Claude: **Más → Respaldo y exportar → Exportar todo (JSON)**, o el respaldo cifrado.
 2. En la app independiente: crear el PIN y **Más → Respaldo y exportar → Elegir archivo de respaldo**.
 Se conserva todo. Fuera de Claude no existe "Pídele a Claude" ni el registro directo desde el chat;
-en su lugar, **Más → Pegar desde tu IA** sirve con cualquier IA. Para leer los datos sin la app:
+en su lugar, **Más → Ajustes → Pegar desde tu IA** sirve con cualquier IA. Para leer los datos sin la app:
 `python3 tools/leer_exportacion.py <archivo.json> <carpeta>`.
 Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web con HTTPS.
 

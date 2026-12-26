@@ -1,7 +1,7 @@
 # Formato "Pegar desde tu IA" (Mis Gastos v1)
 
 Cualquier IA (Claude u otra) genera estas líneas en el chat; el dueño de la app las
-copia y las pega en **Más → Pegar desde tu IA**. Ahí mismo, "Copiar instrucciones
+copia y las pega en **Más → Ajustes → Pegar desde tu IA**. Ahí mismo, "Copiar instrucciones
 para la IA" copia este formato con sus categorías y cuentas. La app muestra una vista previa y nada se guarda
 hasta que él toca "Guardar".
 

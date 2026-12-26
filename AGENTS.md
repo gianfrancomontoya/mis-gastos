@@ -17,3 +17,9 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 - Nada de scripts, fuentes ni conexiones de terceros. No tocar `js/crypto.js` sin probar que un respaldo viejo se abra.
 - Al publicar: subir `APP_VERSION` (js/app.js) y `VERSION` (sw.js) juntas; un archivo nuevo se agrega a `FILES` en `sw.js`.
 - La rama `main` se publica sola en GitHub Pages: lo que se sube llega al teléfono de su dueño.
+
+## Una pantalla, un propósito
+Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, comprobar que ayuda a su propósito; si no, va a un toque de distancia (detalle, hoja o bloque cerrado con `fold`).
+- Inicio: cuánto tengo, cómo va el mes y qué debo hacer. Movimientos: encontrar uno. Registrar: anotar en segundos (monto, descripción, categoría, fecha, cuenta). Reportes: en qué se va el dinero este mes. Más: llegar a lo que no se usa a diario. Cuentas: cuánto tengo y dónde. Divisiones: quién me debe.
+- Los totales y las filas muestran lo que le costó a él (`countedAmount`), nunca el total pagado por todos.
+- Una sola cifra grande por pantalla, y sin párrafos de explicación: eso vive en "Cómo funciona".
