@@ -234,7 +234,7 @@ input.amount:focus { box-shadow: none; }
 .mi { width: 42px; height: 42px; display: grid; place-items: center; font-size: 18px; background: var(--chip); border-radius: 14px; flex: none; font-weight: 700; position: relative; overflow: hidden; }
 .mt { flex: 1; display: flex; flex-direction: column; font-weight: 700; min-width: 0; gap: 1px; }
 .mt small { color: var(--muted); font-weight: 500; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt small.l2 { white-space: normal; }
+.mt small { white-space: normal; line-height: 1.3; }
 .chev { color: var(--muted); display: grid; place-items: center; opacity: .7; } .chev svg { width: 18px; height: 18px; }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; } .dot.big { width: 14px; height: 14px; margin: 0 11px; }
 .debt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
@@ -579,7 +579,7 @@ h2.sec { color: var(--text); opacity: .8; }
 /* La cifra principal de cada pantalla va en el mismo panel de color, con las olas de Inicio */
 .hero { background: var(--g-home); }
 .sumup, .card.gran { position: relative; overflow: hidden; color: #fff; border: 0; border-radius: 26px; background: var(--g-home); box-shadow: var(--shadow-lift); }
-.sumup { margin: 4px 0 14px; padding: 18px 20px 24px; } .sumup.entra { background: var(--g-in); } .sumup.sale, body[data-sec=debts] .sumup.prog { background: var(--g-out); } .sumup.entra.prog { background: var(--g-in); } .card.gran { background: var(--g-rep); }
+.sumup { margin: 4px 0 14px; padding: 18px 20px 24px; } .sumup.entra { background: var(--g-in); } .sumup.sale, body[data-sec=debts] .sumup.prog { background: var(--g-out); } .sumup.entra.prog, body[data-sec=debts] .sumup.entra.prog { background: var(--g-in); } .card.gran { background: var(--g-rep); }
 .sumup::before, .card.gran::before { content: ""; position: absolute; width: 150px; height: 150px; right: -40px; top: -60px; border-radius: 50%; background: radial-gradient(circle, rgba(242, 179, 107, .5), rgba(242, 179, 107, 0) 70%); pointer-events: none; }
 .sumup::after, .card.gran::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 70' preserveAspectRatio='none'%3E%3Cpath d='M0 30c50-22 100 22 150 0s100-22 150 0 70 14 100 0v40H0z' fill='%23fff' fill-opacity='.08'/%3E%3Cpath d='M0 48c55-18 110 18 165 0s110-18 165 0 50 12 70 0v22H0z' fill='%23fff' fill-opacity='.07'/%3E%3C/svg%3E") no-repeat bottom / 100% 100%; }
 .sumup > *, .card.gran > * { position: relative; z-index: 1; }
@@ -596,3 +596,56 @@ h2.sec { color: var(--text); opacity: .8; }
 .qtile { position: relative; overflow: hidden; } .qtile::before { content: ""; position: absolute; inset: 0; background: linear-gradient(160deg, var(--c), rgba(0, 0, 0, 0)); opacity: .2; pointer-events: none; } .qtile > * { position: relative; }
 .bar { height: 10px; } .leg .lbar { height: 8px; border-radius: 5px; } .leg .lbar i { opacity: 1; }
 .tema-h { margin: -6px 6px 0; }
+
+/* ================= 2.9: una escala de jerarquía para toda la app =================
+   1 título de pantalla (27) · 2 dato principal (panel de color, 36 a 42) · 3 encabezado de grupo (17, banda propia o aire arriba)
+   4 fila (15.5, dentro de su caja, con sangría) · 5 detalle (13.5, gris). Tres tamaños: grande, mediano y base; el detalle solo acompaña a su fila. */
+:root { --band: #e6efe9; } body[data-sec=debts] { --band: #f7e6de; } body[data-sec=reports] { --band: #e4e9f5; } body[data-sec=more] { --band: #f3e8d2; }
+@media (prefers-color-scheme: dark) { :root { --band: #1b343a; } body[data-sec=debts] { --band: #37262a; } body[data-sec=reports] { --band: #1e2d49; } body[data-sec=more] { --band: #33301f; } }
+
+/* Nivel 2: el panel también puede llevar a su detalle */
+.sumup > .hero-go { position: absolute; right: 16px; top: 50%; margin-top: -17px; }
+button.sumup { appearance: none; border: 0; width: 100%; font: inherit; cursor: pointer; } button.sumup:active { transform: scale(.99); } button.sumup:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* Nivel 3: encabezado de grupo */
+.sec-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 24px 4px 10px; } .sec-h h2.sec { flex: 1; min-width: 0; margin: 0; }
+h2.sec { margin: 24px 4px 10px; color: var(--text); font-size: 17px; font-weight: 800; letter-spacing: -.015em; } main > h2.sec:first-child { margin-top: 6px; }
+h3.sub { color: var(--text); font-size: 15.5px; font-weight: 800; margin: 18px 0 8px; } .sheet-b > h3.sub:first-child { margin-top: 2px; }
+
+/* El día (o el mes) contiene a sus filas: una sola caja, encabezado en banda y contenido con sangría */
+.day { margin: 0 0 12px; background: var(--card); border: 1px solid var(--line-soft); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+.day-h { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 12px; min-height: 60px; padding: 8px 14px 8px 16px; border-top: 0; background: var(--band); } .day-h.fija { grid-template-columns: minmax(0, 1fr) auto; min-height: 46px; cursor: default; }
+.day-h:focus-visible { outline-offset: -3px; } .day-d { font-size: 17px; font-weight: 800; letter-spacing: -.015em; line-height: 1.25; } .day-h small { display: block; justify-self: start; min-width: 0; padding: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; letter-spacing: 0; }
+.day-h strong { min-width: 0; font-size: 17px; font-weight: 800; letter-spacing: -.015em; } .day-h > svg { transform: rotate(90deg); } .day-h.open > svg { transform: rotate(-90deg); }
+.day .txlist { padding: 4px 16px 6px 20px; } .day .txlist .tx + .tx { border-top: 1px solid var(--line-soft); } .day .tile { width: 34px; height: 34px; border-radius: 11px; } .day .tile svg { width: 17px; height: 17px; }
+.day .tx { gap: 12px; min-height: 56px; } .tx-t { font-weight: 600; } .tx-a { font-weight: 650; } .mt { font-weight: 650; } .amt { font-weight: 700; }
+.found { margin: 4px 4px 8px; }
+
+/* Avisos: qué es, cuánto, cuándo vence y el botón, en ese orden */
+.aviso { display: grid; grid-template-columns: minmax(0, 1fr); padding: 12px 14px; gap: 0; position: relative; } .aviso-b { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; column-gap: 13px; row-gap: 2px; align-items: center; min-height: 0; padding: 0; }
+.aviso-b .tile { grid-column: 1; grid-row: 1 / 3; align-self: start; } .aviso-b .amt { grid-column: 3; grid-row: 1; } .aviso-t { grid-column: 2; grid-row: 1; position: relative; font-size: 15.5px; font-weight: 800; } .aviso-b .amt { font-size: 15.5px; font-weight: 800; }
+.aviso-s { grid-column: 2 / 4; grid-row: 2; min-height: 40px; padding-right: 116px; } .aviso-s .tx-s { display: block; white-space: normal; line-height: 1.35; }
+.btn.aviso-go { position: absolute; right: 14px; bottom: 10px; min-height: 40px; }
+.aviso:not(.leido)::before { content: ""; position: absolute; left: 5px; top: 28px; width: 7px; height: 7px; border-radius: 50%; background: var(--coral); } .aviso.leido .aviso-t { font-weight: 600; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Dos acciones a la par, siempre del mismo ancho */
+.par { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 6px; } .par .btn.agregar { margin: 0; padding: 10px 8px; font-size: 15px; text-decoration: none; }
+
+/* Periodo con filtros: el segundo renglón dice siempre qué se está viendo */
+.nav-t { flex: 0 1 auto; min-width: 0; } .nav-t small { display: block; font-size: 12.5px; font-weight: 600; line-height: 16px; letter-spacing: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .nav-t .l1 { line-height: 21px; }
+.nav .nav-l { height: 52px; } .nav .icon-btn { height: 52px; } .nav.uno { grid-template-columns: minmax(0, 1fr) 48px; } .nav.uno .nav-l { justify-content: space-between; text-align: left; } .nav.uno .nav-l svg { width: 20px; height: 20px; transform: none; color: var(--accent); }
+
+/* Reportes: una cifra y una frase */
+.gran-h { height: 32px; display: grid; place-items: center; } .gran-h small { font-size: 14px; font-weight: 650; } .gran > strong { display: block; text-align: center; font-size: 42px; font-weight: 800; letter-spacing: -.035em; line-height: 50px; white-space: nowrap; } .gran > strong.l { font-size: 34px; } .gran > strong.xl { font-size: 27px; }
+.quitar { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 32px; padding: 4px 12px 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; background: rgba(255, 255, 255, .2); color: #fff; cursor: pointer; position: relative; } .quitar::after { content: ""; position: absolute; inset: -6px 0; } .quitar svg { width: 14px; height: 14px; flex: none; } .quitar:focus-visible { outline: 3px solid #fff; }
+.gran .cambio { min-height: 24px; margin: 4px 0 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evo { aspect-ratio: 340 / 150; } .menu.legend { display: flex; padding: 4px 16px; } .leg { grid-template-columns: 28px minmax(0, 1fr) auto; } .leg + .leg { border-top: 1px solid var(--line-soft); } .leg .ln { font-weight: 600; } .leg .la { font-weight: 700; }
+
+/* Detalle de un pago o de un cálculo */
+.cardline { padding: 9px 0; } .cardline + .cardline { border-top: 1px solid var(--line-soft); } .cardline.total { font-size: 16.5px; } .cardline.total span:first-child { color: var(--text); font-weight: 800; } .sheet-b .cardline span:first-child { color: var(--text); font-weight: 550; }
+button.mini { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 15.5px; cursor: pointer; } .detalle > button.mini:first-child { border-top: 0; } button.mini:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mini.total { align-items: center; padding: 14px 0 4px; font-size: 16.5px; font-weight: 800; border-top: 2px solid var(--line); } .mini.cu { min-height: 56px; }
+.fold-b .detalle { margin-top: 12px; }
+.pick small { flex: none; }
+.budget-h .queda { text-align: right; line-height: 1.25; } .budget-h .queda small { display: block; margin: 0; font-size: 12.5px; font-weight: 500; }

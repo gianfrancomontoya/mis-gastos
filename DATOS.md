@@ -28,7 +28,7 @@ solo con su nombre y su saldo.
 ```
 v                  1
 settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt,
-                     seenAlerts?: avisos de presupuesto ya vistos este mes, period?: "week" | "month" | "year" (cómo prefiere ver Inicio y Reportes),
+                     seenAlerts?: avisos solo informativos ya vistos (no vuelven a la lista), readAlerts?: claves de los avisos marcados como leídos, period?: "week" | "month" | "year" (cómo prefiere ver Inicio y Reportes),
                      daysClosed?: true si ve los días cerrados, theme?: 'light' | 'dark' (sin él o 'auto', el tema del teléfono), splitwiseName?: su nombre en Splitwise, ... }
 accounts[]         cuentas
 categories[]       categorías
@@ -37,9 +37,9 @@ debts[]            deudas con personas
 budgets            { <categoryId>: presupuesto de cada mes }  (ver Presupuesto)
 recurring[]        gastos fijos (solo sugerencias que él confirma)
 dismissedRecurring[]
-plans[]            compras en cuotas (con banco o con personas) y préstamos
+plans[]            deudas en cuotas y con intereses, en los dos sentidos: compras en cuotas y préstamos
 goals[]            metas de ahorro
-people[]           libreta de personas con las que divide
+people[]           personas y entidades (bancos, cajas, financieras)
 lock               solo en modo Claude: { kind, salt, iter, hash } del PIN (PBKDF2-SHA256). Nunca se exporta.
 ```
 
@@ -62,7 +62,8 @@ En una tarjeta, un saldo negativo es deuda.
   toAccountId?, toAmount?,      // transferencias (toAmount si cambia de moneda)
   rate?,                        // tipo de cambio usado en cuentas en dólares
   split?: { mine, people: [{ person, amount }] },  // gasto dividido: mine es lo suyo
-  capital?,                     // cuota de un préstamo que entró a una cuenta: esta parte devuelve lo prestado y no es gasto
+  capital?,                     // parte de una cuota que es lo prestado: no es gasto (si él paga) ni ingreso (si le pagan)
+  group?,                       // mismo valor en los movimientos de un solo pago con una persona: la app los muestra como una fila
   source?, batch?,
   person? }                     // con quién fue: préstamos, devoluciones y cuotas con una persona
 ```
@@ -71,7 +72,7 @@ En una tarjeta, un saldo negativo es deuda.
 | type | Qué es | ¿Cuenta como gasto o ingreso? |
 |---|---|---|
 | `expense` | Gasto | Gasto (si hay `split`, solo `split.mine`; si hay `capital`, `amount` − `capital`) |
-| `income` | Ingreso | Ingreso |
+| `income` | Ingreso | Ingreso (si hay `capital`, `amount` − `capital`) |
 | `transfer` | Entre sus cuentas (`accountId` → `toAccountId`) | No |
 | `lend` | Le prestó dinero a alguien | No |
 | `reimburse` | Le devolvieron dinero | No |
@@ -91,10 +92,11 @@ Para cambiarlo desde el chat, `merge` solo de la marca nueva, sin tocar las dem�
 Si se cambia "desde" un mes que tiene marca en `only`, borrar también esa marca (`{ "__delete__": true }`).
 Hasta la 2.6 cada presupuesto era un número suelto. La app lo sigue leyendo y al guardar lo pasa a este formato; no escribirlo así.
 
-### Persona
+### Persona o entidad
 ```
-{ id, name, phone?, hidden?: true }
+{ id, name, phone?, hidden?: true, kind?: "entity" }
 ```
+`kind: "entity"` es un banco, caja, financiera o empresa; sin `kind` es una persona. Una entidad puede tener deudas, pero no se ofrece para dividir un gasto.
 `phone` va con código de país: `"+51987654321"`. `hidden` la quita de las opciones sin tocar su historia.
 Las deudas, cuotas y movimientos se unen a la persona **por nombre** (campo `person`), sin importar mayúsculas ni tildes:
 usar el nombre tal como está en `people` o en sus deudas. Si es alguien nuevo, basta escribir la deuda con su nombre: la app ya la muestra en la lista.
@@ -119,26 +121,38 @@ Igual con un gasto fijo: el movimiento lleva `source: "fijo"`, el mes (`"AAAA-MM
 **Antes de registrar un pago pendiente, buscar si ya está anotado con otro nombre** (mismo monto, fechas cercanas). Si está, no crear otro movimiento:
 solo marcar la cuota o el mes con el id del que ya existe.
 
-### Préstamo (`plans[]` con `withKind: "loan"`)
+### Deuda con intereses, o dinero prestado en cuotas (`plans[]` con `withKind: "loan"`)
 ```
-{ id, dir: "pay", withKind: "loan", name, lender?, principal, n, per, firstDate, categoryId,
+{ id, dir: "pay" | "receive", withKind: "loan", name, person, principal, n, per, lastPer?, firstDate, categoryId,
   counts: "all" | "interest", txnId?, paid, createdAt }
 ```
-`principal` es lo prestado y `per` la cuota completa del cronograma, con seguros y comisiones, en soles. La app halla la tasa mensual que iguala
+Sirve con cualquier acreedor o deudor (`person`), sea persona o entidad. `n` puede ser 1: un solo pago con intereses.
+Hasta la 2.8 el nombre iba en `lender` y solo existía `dir: "pay"`; la app lo sigue leyendo así.
+`principal` es lo prestado y `per` la cuota completa, con seguros y comisiones, en soles. La app halla la tasa mensual que iguala
 `principal` con las `n` cuotas (`loanRate`) y con ella separa cada cuota en capital e intereses (`loanTable`): es una estimación, y los intereses
-incluyen seguros y comisiones. Lo que se debe hoy es el capital de las cuotas sin pagar (`loanLeft`), y eso es lo que resta del patrimonio.
-- `counts: "all"`: el dinero no entró a sus cuentas (pagó una compra o ya lo venía pagando). Cada cuota completa es gasto.
-- `counts: "interest"`: entró a una cuenta con un movimiento `borrow` (`txnId`). Cada cuota es un `expense` por el total con `capital` = su parte de capital:
-  solo los intereses cuentan como gasto.
+incluyen seguros y comisiones. Lo que falta hoy es el capital de las cuotas sin pagar (`planLeft`).
+- `counts: "all"` (solo si él debe): el dinero no entró a sus cuentas (pagó una compra o ya lo venía pagando). Cada cuota completa es gasto.
+- `counts: "interest"`: el dinero entró a una cuenta (`borrow`) o salió de ella (`lend`), con su `txnId` si se registró. Cada cuota lleva en `capital` su parte de capital:
+  es un `expense` si él paga o un `income` si le pagan, y solo los intereses cuentan. Una cuota sin intereses es `repay` o `reimburse`, sin categoría.
 
 No calcula cuotas variables, períodos de gracia, pagos adelantados, mora ni préstamos en dólares.
 
-### Deuda con una persona
+### Deuda de un solo pago, sin intereses
 ```
 { id, person, direction: "owed_to_me" | "i_owe", amount, date, note,
   payments: [{ amount, date, ... }], txnId?, createdAt? }
 ```
-Pendiente = `amount` − suma de `payments`.
+Pendiente = `amount` − suma de `payments`. Sirve con personas y entidades.
+
+### Cuánto debe y cuánto le deben
+`debtSides(st)` da las dos listas que muestra Deudas, con cada acreedor o deudor una sola vez y su neto: deudas pendientes más lo que falta de sus cuotas (capital, si hay intereses).
+Una tarjeta es su saldo más sus cuotas por facturar. Si el neto es cero pero hay deudas abiertas, sale en Debo.
+**Patrimonio = cuentas en dinero + inversiones − todo lo que debe** (el total de Debo). Lo que le deben no se suma. Hasta la 2.8 solo restaba tarjetas y préstamos.
+
+### Un pago con alguien (saldar)
+Un pago puede cerrar varias deudas a la vez: un movimiento por cada una (`repay` lo que él debía, `reimburse` lo que le debían, y `expense` con categoría si la deuda era un gasto que recién paga).
+La suma con signo es lo que cambió de manos. Al registrarlo desde el chat, poner en todos el mismo `group` (24 hex), la misma `person`, `date`, `accountId` y `createdAt`:
+así la app lo muestra como una sola fila "Cuenta con …". Los anteriores a la 2.9 se reconocen por ese mismo `createdAt`.
 
 ## Cómo se guarda en la base de datos de Claude
 

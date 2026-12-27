@@ -27,15 +27,15 @@ def main(entrada, salida):
     m = lambda c: '' if c is None else f'{c / 100:.2f}'
     tabla('cuentas', ['nombre', 'tipo', 'moneda', 'saldo'], [[a['name'], a.get('kind', 'dinero'), a.get('currency', 'PEN'), m(sal[a['id']])] for a in d['accounts']])
     tabla('categorias', ['nombre', 'tipo', 'archivada'], [[c['name'], c['type'], bool(c.get('archived'))] for c in d['categories']])
-    tabla('movimientos', ['id', 'fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'monto_recibido', 'mi_parte', 'tipo_de_cambio', 'nota', 'persona'],
+    tabla('movimientos', ['id', 'fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'monto_recibido', 'mi_parte', 'tipo_de_cambio', 'nota', 'persona', 'grupo'],
           [[t['id'], t['date'], t['type'], cta.get(t['accountId'], ''), cta.get(t.get('toAccountId'), ''), cat.get(t.get('categoryId'), ''), m(t['amount']), m(t.get('toAmount')),
-            m(t['split'].get('mine') if t.get('split') else t['amount'] - t['capital'] if t.get('capital') else None), t.get('rate', ''), t.get('note', ''), t.get('person', '')] for t in sorted(d['txns'], key=lambda t: t['date'])])
+            m(t['split'].get('mine') if t.get('split') else t['amount'] - t['capital'] if t.get('capital') else None), t.get('rate', ''), t.get('note', ''), t.get('person', ''), t.get('group', '')] for t in sorted(d['txns'], key=lambda t: t['date'])])
     tabla('deudas', ['persona', 'sentido', 'fecha', 'monto', 'pagado', 'nota'],
           [[x['person'], x['direction'], x['date'], m(x['amount']), m(sum(p['amount'] for p in x.get('payments', []))), x.get('note', '')] for x in d['debts']])
     tabla('cuotas', ['nombre', 'sentido', 'con', 'cuotas', 'monto_cuota', 'pagadas', 'primera_fecha', 'prestamo'],
           [[p['name'], p['dir'], p.get('person') or p.get('lender') or cta.get(p.get('accountId'), ''), p['n'], m(p['per']), len(p.get('paid') or {}), p['firstDate'], m(p.get('principal'))] for p in d.get('plans', [])])
     tabla('metas', ['nombre', 'objetivo', 'fecha_limite', 'cuenta'], [[g['name'], m(g['target']), g.get('deadline', ''), cta.get(g.get('accountId'), '')] for g in d.get('goals', [])])
-    tabla('personas', ['nombre', 'celular'], [[p['name'], p.get('phone', '')] for p in d.get('people', [])])
+    tabla('personas', ['nombre', 'celular', 'tipo'], [[p['name'], p.get('phone', ''), 'entidad' if p.get('kind') == 'entity' else 'persona'] for p in d.get('people', [])])
     # Un tope vale desde un mes en adelante, o solo un mes; en archivos de la 2.6 o antes es un número para todos los meses
     topes = [[cat.get(k, k), vale, mes, m(c)] for k, v in d.get('budgets', {}).items()
              for vale, mes, c in ([('todos los meses', '', v)] if not isinstance(v, dict) else

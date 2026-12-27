@@ -21,6 +21,8 @@ export async function estadoCompleto() {
   m.consolidatePerson(st, 'Persona A', u.today());
   m.payCuota(st, st.plans[0], 5, { amount: st.plans[0].per, date: u.today() }); m.setCardDebt(st, visa, 45000, 12000);
   st.plans.push({ id: u.uid(), dir: 'receive', withKind: 'person', person: 'Persona A', name: 'Bici', n: 3, per: 10000, lastPer: 9999, firstDate: u.today(), paid: {} });
+  const mo = { id: u.uid(), dir: 'receive', withKind: 'loan', person: 'Persona B', name: 'Préstamo dado', principal: 60000, n: 6, per: 11000, firstDate: '2026-11-15', categoryId: m.findCategory(st, 'Otros ingresos', 'income').id, counts: 'interest', paid: {} }; st.plans.push(mo); m.payCuota(st, mo, 0, { amount: 11000, accountId: yape.id, date: u.today() });
+  m.rememberPerson(st, 'Financiera inventada', '', 'entity'); st.settings.readAlerts = ['cuota|x|1'];
   st.goals.push({ id: u.uid(), name: 'Meta en cuenta', target: 500000, accountId: usd.id });
   st.categories.find(c => c.name === 'Mascotas').archived = true; st.categories.find(c => c.name === 'Taxi').glyph = 'car';
   st.dismissedRecurring.push(cat('Taxi') + '|taxi'); st.recurring[0].done.push('2026-11'); st.recurring[0].paused = true;
@@ -31,7 +33,7 @@ export async function estadoCompleto() {
 // Lo que la app calcula y muestra: si esto coincide, los números son los mismos.
 export async function resumen(st) {
   const m = await mod('model.js'); const meses = [...new Set(st.txns.map(t => t.date.slice(0, 7)))].sort();
-  return { saldos: m.accountBalances(st), meses: meses.map(k => [k, m.monthTotals(st, k)]), personas: m.peopleBalances(st).map(p => [p.person, p.owedToMe, p.iOwe]), libreta: m.peopleList(st, { all: true }),
+  return { saldos: m.accountBalances(st), meses: meses.map(k => [k, m.monthTotals(st, k)]), personas: m.peopleBalances(st).map(p => [p.person, p.owedToMe, p.iOwe]), libreta: m.peopleList(st, { all: true, entities: true }), deudas: m.debtSides ? (({ pay, receive, owe, owed }) => [owe, owed, [...pay, ...receive].map(x => [x.name, x.amount])])(m.debtSides(st)) : null,
     presupuestos: meses.map(k => m.budgetStatus(st, k).map(b => [b.cat.name, b.limit, b.spent])), tarjetas: st.accounts.filter(a => a.kind === 'credit').map(a => m.creditInfo(st, a)),
     compromisos: m.commitments(st), metas: st.goals.map(g => m.goalInfo(st, g)), inversiones: st.accounts.filter(a => a.kind === 'invest').map(m.investInfo) };
 }

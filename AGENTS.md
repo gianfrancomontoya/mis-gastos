@@ -20,7 +20,7 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 
 ## Una pantalla, un propósito
 Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, comprobar que ayuda a su propósito; si no, va a un toque de distancia (detalle, hoja o bloque cerrado con `fold`).
-- Inicio: cuánto tengo y qué se movió en el periodo. Avisos (campana): lo que falta hacer, y nada de eso en Inicio. Buscar (lupa): encontrar un movimiento. Registrar: anotar en segundos todo lo que mueve dinero. Deudas: cuánto me deben y cuánto debo, a personas y a bancos (tarjetas, préstamos, cuotas). Reportes: entender un periodo, de lo general al detalle. Más: lo que no se usa a diario. Cuentas: cuánto tengo y dónde; lo que debo se ve en Deudas. Presupuestos: un mes a la vez, y cada mes tiene el suyo.
+- Inicio: cuánto tengo y qué se movió en el periodo. Avisos (campana): lo que falta hacer, y nada de eso en Inicio. Buscar (lupa): encontrar un movimiento. Registrar: anotar en segundos todo lo que mueve dinero. Deudas: cuánto debo y cuánto me deben, sea con quien sea (`debtSides`). Personas y entidades (en Más): la libreta, con celular e historial. Reportes: entender un periodo, de lo general al detalle. Más: lo que no se usa a diario. Cuentas: cuánto tengo y dónde; lo que debo se ve en Deudas y se resta del patrimonio. Presupuestos: un mes a la vez, y cada mes tiene el suyo.
 - Que la persona no piense: lo que la app ya sabe se propone o se llena solo (descripciones, lugares, reparto, cuenta de la última cuota), y lo que registra con un toque se puede deshacer.
 - Los totales y las filas muestran lo que le costó a él (`countedAmount`), nunca el total pagado por todos.
 - Una sola cifra grande por pantalla, y sin párrafos de explicación: eso vive en "Cómo funciona".
@@ -44,3 +44,21 @@ Pedidas por su dueño y contrastadas con guías públicas. Cumplirlas en toda pa
 - **Color con significado.** Cada sección tiene el suyo (`SECTION` en app.js, `data-sec` en css): Inicio turquesa, Deudas coral, Reportes azul, Más ocre; cambia el fondo, la pestaña y la cifra principal (`.sumup`, `.gran`). Los botones son siempre turquesa, lo que entra es verde (`entra`) y lo que sale es coral (`sale`), y siempre lo dice también el texto (WCAG 1.4.1). Las fichas van a color lleno; `inkOn` elige la tinta del ícono. Una prueba mide el contraste en claro y oscuro (WCAG 1.4.3 y 1.4.11): si agregas un color, agrégalo ahí.
 - **Tema** (`setTheme`): Automático, Claro u Oscuro en Ajustes. Todo color nuevo necesita su versión en `@media (prefers-color-scheme: dark)`.
 - El periodo es uno solo para Inicio y Reportes (`period`, `periodBar`), y se elige siempre igual, también en Buscar.
+
+## Jerarquía, fechas y cabeceras (desde la 2.9)
+"Si no hay una correcta jerarquía no se puede trabajar bien." Una sola escala en toda la app, de mayor a menor:
+1. **Título** de la pantalla: 28 px en las raíces, 18 px al centro en las demás.
+2. **Dato principal**: uno solo por pantalla (`panel`, `.sumup`, `.gran`). Lo que lo explica va a un toque.
+3. **Encabezado de grupo**: `sec` si nombra una lista; `bloque` si contiene sus filas (un día y sus gastos, un mes y sus cuotas). El contenedor lleva fondo propio (`--band`), nombre y total en negrita; sus filas van dentro de la misma caja, con sangría y menos peso. Contenedor y contenido nunca al mismo nivel.
+4. **Fila**: qué es a la izquierda, cuánto a la derecha.
+5. **Detalle**: gris, más pequeño, debajo del nombre.
+- Un pago muestra, en ese orden: qué es, cuánto, cuándo vence y su acción. (Apple, Layout: ordenar por importancia y agrupar; NN/g, Visual hierarchy: pocos tamaños; NN/g, Common region: quien contiene, agrupa.)
+- **Un solo botón primario por pantalla** (`primary`). Los demás van en segundo nivel. (Apple, Toolbars: una acción principal.)
+- Comprobar cada pantalla entrecerrando los ojos, en claro y en oscuro: debe verse primero el dato, después los grupos.
+- **Cabecera: solo lo que se usa casi siempre.** Hasta dos acciones; lo demás en "Más opciones". Los filtros viven en la hoja del periodo (`periodSheet`), se aplican juntos, y el activo se lee en la cabecera y se quita con un toque. (Apple, Toolbars; NN/g, Applying filters.)
+- **Fechas, no palabras relativas** (`dayLabel`, `dayDate`, `shortDate`): "Dom 27 dic", y el año solo si no es el actual. "Hoy" y "Ayer" solo acompañan a su fecha al elegirla en Registrar. (Primer y GitLab: fecha absoluta; Material: omitir el año en curso.) El día cambia a medianoche según el teléfono (`newDay`).
+- **Reportes abre con una cifra, una frase y las barras.** Porcentajes, promedios y balance, en Ver detalle. (Apple, Charts: decir el mensaje principal; NN/g, Progressive disclosure: dos niveles.)
+- **Una deuda, un formulario** (`VIEWS.debtNew`): debo o me deben, con quien sea, un pago o cuotas, con o sin intereses. No crear otro por tipo de acreedor. Cada quien aparece una vez, en el lado de su neto.
+- **Quien no tiene deudas no sale en Deudas**, y sigue en Personas y entidades. Un neto de cero con deudas abiertas no está saldado: se queda.
+- **Un pago es una fila** aunque deje varios movimientos (`groupTxns`): su monto es el gasto de su dueño, para que el día sume igual, y el detalle está a un toque.
+- **Leído no es pagado** (`readAll`): marcar como leído apaga la campana; un pago sigue en la lista hasta registrarse o omitirse, y vuelve a avisar cuando vence.

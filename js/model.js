@@ -8,7 +8,7 @@ export const TYPES = {
   lend: { label: 'Préstamo dado', sign: -1, counted: false },     // dinero que prestaste (no es gasto)
   reimburse: { label: 'Te devolvieron', sign: 1, counted: false }, // cobro de una división o préstamo (no es ingreso)
   repay: { label: 'Pagaste una deuda', sign: -1, counted: false },
-  borrow: { label: 'Préstamo recibido', sign: 1, counted: false }, // dinero que te prestó un banco (no es ingreso)
+  borrow: { label: 'Préstamo recibido', sign: 1, counted: false }, // dinero que te prestaron (no es ingreso)
 };
 
 export const PALETTE = ['#2a9d8f', '#e76f51', '#f4a261', '#e9c46a', '#8ab17d', '#5e81ac', '#b5838d', '#6d597a', '#ef476f', '#118ab2', '#06a77d', '#c77dff', '#ff8fab', '#9c6644', '#4d908e', '#577590', '#f9844a', '#90be6d'];
@@ -103,7 +103,7 @@ export function ensureAccount(st, name) {
 }
 
 // Lo que cuenta como gasto tuyo: si dividiste, solo tu parte.
-// En la cuota de un préstamo recibido en una de tus cuentas, `capital` es dinero que devuelves: tampoco es gasto.
+// En la cuota de un préstamo, `capital` es lo prestado que vuelve: ni es gasto si lo devuelves tú, ni es ingreso si te lo devuelven.
 export function countedAmount(t) { return t.split ? t.split.mine : Math.max(0, t.amount - (t.capital || 0)); }
 
 // ---------- Monedas: cuentas en soles (PEN) o dólares (USD) ----------
@@ -149,7 +149,7 @@ export function totals(st, p, f = {}) {
   for (const t of st.txns) {
     if (!inPeriod(p, t.date) || (f.cat && t.categoryId !== f.cat) || (f.acc && t.accountId !== f.acc)) continue;
     if (t.type === 'expense') { const a = toPEN(st, t, countedAmount(t)); exp += a; n++; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + a; }
-    else if (t.type === 'income') { inc += toPEN(st, t, t.amount); n++; }
+    else if (t.type === 'income') { inc += toPEN(st, t, countedAmount(t)); n++; }
   }
   return { exp, inc, byCat, n };
 }
@@ -236,40 +236,60 @@ export function peopleBalances(st) {
   return [...m.values()].sort((a, b) => (b.owedToMe - b.iOwe) - (a.owedToMe - a.iOwe));
 }
 
-// Lo que falta con cada persona, en una sola cifra: sus deudas y sus cuotas. net > 0 = te debe.
-export function peopleTotals(st) {
-  const m = new Map(peopleList(st).map(p => [norm(p.name), { name: p.name, phone: p.phone, debts: 0, plans: 0, nPlans: 0 }])); const at = name => { const k = norm(name); if (!m.has(k)) m.set(k, { name, phone: phoneOf(st, name), debts: 0, plans: 0, nPlans: 0 }); return m.get(k); };
-  for (const b of peopleBalances(st)) at(b.person).debts = b.owedToMe - b.iOwe;
-  for (const pl of st.plans || []) if (pl.withKind === 'person' && pl.person) { const left = planRemaining(pl); if (left) { const e = at(pl.person); e.plans += pl.dir === 'receive' ? left : -left; e.nPlans++; } }
-  return [...m.values()].map(e => ({ ...e, net: e.debts + e.plans })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name, 'es'));
+// ---------- A quién le debes y quién te debe ----------
+// Cada deuda tiene sus propias reglas (un pago o cuotas, con o sin interés); con quién es no las cambia. Por eso hay una sola lista de
+// acreedores y deudores: personas, bancos, cajas y otras entidades se unen por nombre. Las tarjetas son cuentas y entran con su saldo.
+export const whoOf = pl => (pl.withKind === 'card' ? '' : pl.person || pl.lender || '');
+// Lo que falta de un plan: en uno con intereses, el capital (lo que costaría cancelarlo hoy); en los demás, sus cuotas.
+export const planLeft = pl => (isLoan(pl) ? loanLeft(pl) : planRemaining(pl));
+const cardPEN = (st, pl, v) => (pl.withKind === 'card' && accCur(st, pl.accountId) === 'USD' ? Math.round(v * usdRate(st)) : v);
+// Todo lo pendiente con alguien, en una sola cifra. net > 0 = te debe. `open`: tiene algo sin pagar, aunque el neto sea cero.
+export function parties(st) {
+  const m = new Map(); const at = (name, entity) => { const k = norm(name); if (!m.has(k)) { const p = inBook(st, name); m.set(k, { name: p?.name || name, phone: phoneOf(st, name), entity: p ? p.kind === 'entity' : entity, debts: [], plans: [], net: 0, next: null }); } return m.get(k); };
+  for (const d of st.debts) { const o = debtOpen(d); if (o <= 0) continue; const e = at(d.person, false); e.debts.push(d); e.net += d.direction === 'owed_to_me' ? o : -o; }
+  for (const pl of st.plans || []) { const who = whoOf(pl), c = who && nextCuota(pl); if (!c) continue; const e = at(who, !pl.person); e.plans.push(pl); e.net += (pl.dir === 'receive' ? 1 : -1) * planLeft(pl); if (!e.next || c.date < e.next) e.next = c.date; }
+  return [...m.values()];
+}
+// Las dos listas de Deudas. Cada quien aparece una sola vez, del lado de su neto: nada se cuenta dos veces.
+// Quien tiene deudas en los dos sentidos por el mismo monto queda en "Debo" con cero, porque todavía falta compensarlas.
+export function debtSides(st, ref = today()) {
+  const pay = [], receive = []; const bal = accountBalances(st);
+  for (const a of st.accounts) { if (a.kind !== 'credit' || a.archived) continue; const plans = (st.plans || []).filter(pl => pl.withKind === 'card' && pl.accountId === a.id && nextCuota(pl)), ci = creditInfo(st, a, ref);
+    const amount = balToPEN(st, a, Math.max(0, -bal[a.id])) + plans.reduce((s, pl) => s + cardPEN(st, pl, planRemaining(pl)), 0); const next = [ci.statement ? ci.due : null, ...plans.map(pl => nextCuota(pl).date)].filter(Boolean).sort()[0] || null; pay.push({ kind: 'card', acc: a, name: a.name, amount, plans, next }); }
+  for (const e of parties(st)) (e.net > 0 ? receive : pay).push({ kind: 'party', ...e, amount: Math.abs(e.net) });
+  for (const pl of st.plans || []) if (pl.withKind !== 'card' && !whoOf(pl) && nextCuota(pl)) (pl.dir === 'receive' ? receive : pay).push({ kind: 'plan', name: pl.name, plans: [pl], amount: planLeft(pl), next: nextCuota(pl).date });
+  const order = l => l.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'es')); const sum = l => l.reduce((s, x) => s + x.amount, 0);
+  return { pay: order(pay), receive: order(receive), owe: sum(pay), owed: sum(receive) };
 }
 
 // ---------- Personas ----------
-// st.people es la libreta: { id, name, phone?, hidden? }. Las deudas y cuotas siguen guardando el nombre (así también las escribe
+// st.people es la libreta: { id, name, phone?, hidden?, kind? }. kind 'entity' es un banco, una caja u otra entidad. Las deudas y cuotas siguen guardando el nombre (así también las escribe
 // Claude desde el chat); la libreta se une por nombre, sin mayúsculas ni tildes. Quien ya tiene una deuda o cuota aparece aunque no esté anotado.
-export function peopleList(st, { all = false } = {}) {
+// Sin `all` devuelve solo personas visibles: con una entidad no se divide un gasto. `entities` las incluye.
+export function peopleList(st, { all = false, entities = all } = {}) {
   const m = new Map();
-  for (const p of st.people || []) if (p && typeof p.name === 'string' && p.name.trim() && !m.has(norm(p.name))) m.set(norm(p.name), { name: p.name, phone: phoneIn(p), hidden: !!p.hidden, uses: 0 });
-  const see = name => { if (typeof name !== 'string' || !name.trim()) return; const k = norm(name); const e = m.get(k) || { name, phone: '', hidden: false, uses: 0 }; e.uses++; m.set(k, e); };
+  for (const p of st.people || []) if (p && typeof p.name === 'string' && p.name.trim() && !m.has(norm(p.name))) m.set(norm(p.name), { name: p.name, phone: phoneIn(p), hidden: !!p.hidden, entity: p.kind === 'entity', uses: 0 });
+  const see = (name, entity = false) => { if (typeof name !== 'string' || !name.trim()) return; const k = norm(name); const e = m.get(k) || { name, phone: '', hidden: false, entity, uses: 0 }; e.uses++; m.set(k, e); };
   for (const d of st.debts || []) see(d.person);
-  for (const pl of st.plans || []) if (pl.withKind === 'person') see(pl.person);
-  return [...m.values()].filter(p => all || !p.hidden).sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name, 'es'));
+  for (const pl of st.plans || []) see(whoOf(pl), !pl.person);
+  return [...m.values()].filter(p => (all || !p.hidden) && (entities || !p.entity)).sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name, 'es'));
 }
 const phoneIn = p => (p?.phone == null ? '' : parsePhone(p.phone) || '');
 const inBook = (st, name) => (st.people || []).find(p => typeof p?.name === 'string' && norm(p.name) === norm(name));
 export function phoneOf(st, name) { return phoneIn(inBook(st, name)); }
 // Devuelve el nombre como ya está escrito en la app y lo deja guardado para la próxima vez.
-export function rememberPerson(st, name, phone) {
+export function rememberPerson(st, name, phone, kind) {
   const clean = String(name).replace(/\s+/g, ' ').trim(); let p = inBook(st, clean);
   if (!p) { p = { id: uid(), name: peopleList(st, { all: true }).find(x => norm(x.name) === norm(clean))?.name || clean }; (st.people ||= []).push(p); }
   delete p.hidden;
+  if (kind === 'entity') p.kind = 'entity'; else if (kind) delete p.kind;
   if (phone !== undefined) { if (phone) p.phone = phone; else delete p.phone; }
   return p.name;
 }
 // Cambia el nombre en todos lados. Si el nuevo ya existe, las dos cuentas quedan juntas.
 export function renamePerson(st, from, to) {
   const k = norm(from), other = norm(to) !== k ? inBook(st, to) : null; const mine = inBook(st, from); const name = String(to).replace(/\s+/g, ' ').trim();
-  for (const list of [st.debts, st.plans, st.txns]) for (const x of list) { if (x.person && norm(x.person) === k) x.person = name; for (const y of Array.isArray(x.split?.people) ? x.split.people : []) if (y?.person && norm(y.person) === k) y.person = name; }
+  for (const list of [st.debts, st.plans, st.txns]) for (const x of list) { if (x.person && norm(x.person) === k) x.person = name; if (x.lender && norm(x.lender) === k) x.lender = name; for (const y of Array.isArray(x.split?.people) ? x.split.people : []) if (y?.person && norm(y.person) === k) y.person = name; }
   if (other) { other.name = name; if (!phoneIn(other) && phoneIn(mine)) other.phone = mine.phone; if (mine) st.people = st.people.filter(p => p !== mine); return name; }
   if (mine) mine.name = name; else st.people.push({ id: uid(), name });
   return name;
@@ -385,6 +405,7 @@ export function debtMessage(st, person) {
 
 // Saldar con una persona: cash > 0 = te pagó; cash < 0 = le pagaste; 0 = se cruzan las deudas.
 // Lo que le debías y tenía categoría se registra como tu gasto; lo demás no cuenta como gasto ni ingreso.
+// Un pago puede dejar varios movimientos (cada uno va a lo suyo en los reportes): llevan el mismo `group` y en las listas se ven como uno.
 export function settlePerson(st, person, cash, accountId, date) {
   const items = openDebtsOf(st, person);
   const owed = items.filter(d => d.direction === 'owed_to_me'), mine = items.filter(d => d.direction !== 'owed_to_me');
@@ -394,23 +415,42 @@ export function settlePerson(st, person, cash, accountId, date) {
   if (cash < 0 && -cash > -net) throw new Error('Es más de lo que le debes');
   // La descripción dice qué fue; con quién va en su propio campo
   const label = list => { const names = [...new Set(list.map(d => debtName(st, d)))]; return names.length > 1 ? `${names[0]} y ${names.length - 1} más` : names[0]; };
-  const who = items[0]?.person || person;
+  const who = items[0]?.person || person; const made = [], add = t => { const x = addTxn(st, { ...t, date, accountId, person: who, source: 'division' }); made.push(x); return x; };
   const payIOwe = (list, budget) => { // salida de dinero por lo que le debías
     let repay = 0; const repayDebts = [];
     for (const d of list) {
       const amt = Math.min(debtOpen(d), budget); if (amt <= 0) break; budget -= amt;
-      if (d.categoryId) { const t = addTxn(st, { type: 'expense', amount: amt, date, accountId, categoryId: d.categoryId, note: debtName(st, d), person: who, source: 'division' }); (d.payments ||= []).push({ date, amount: amt, txnId: t.id }); }
+      if (d.categoryId) { const t = add({ type: 'expense', amount: amt, categoryId: d.categoryId, note: debtName(st, d) }); (d.payments ||= []).push({ date, amount: amt, txnId: t.id }); }
       else { repay += amt; repayDebts.push([d, amt]); }
     }
-    if (repay) { const t = addTxn(st, { type: 'repay', amount: repay, date, accountId, note: label(repayDebts.map(x => x[0])), person: who, source: 'division' }); for (const [d, a] of repayDebts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
+    if (repay) { const t = add({ type: 'repay', amount: repay, note: label(repayDebts.map(x => x[0])) }); for (const [d, a] of repayDebts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
   };
   const collect = (list, budget) => { // entrada de dinero por lo que te debían
     let got = 0; const parts = [];
     for (const d of list) { const amt = Math.min(debtOpen(d), budget); if (amt <= 0) break; budget -= amt; got += amt; parts.push([d, amt]); }
-    if (got) { const t = addTxn(st, { type: 'reimburse', amount: got, date, accountId, note: label(parts.map(x => x[0])), person: who, source: 'division' }); for (const [d, a] of parts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
+    if (got) { const t = add({ type: 'reimburse', amount: got, note: label(parts.map(x => x[0])) }); for (const [d, a] of parts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
   };
   if (cash >= 0) { payIOwe(mine, I); collect(owed, cash + I); }
   else { collect(owed, O); payIOwe(mine, -cash + O); }
+  if (made.length > 1) { const g = uid(); for (const t of made) t.group = g; }
+}
+// Une en una sola fila los movimientos de un mismo pago con alguien. Devuelve la lista en el mismo orden: movimientos sueltos, o
+// { group, person, date, accountId, txns, net } (net > 0: entró dinero). Los de antes de la 2.9 no tienen `group`: se reconocen porque
+// se guardaron en el mismo instante, con la misma persona, fecha y cuenta, y al menos uno es la devolución o el pago de una deuda.
+export function groupTxns(list) {
+  const key = t => (!t.person || t.type === 'transfer' ? null : typeof t.group === 'string' ? 'g|' + t.group : t.createdAt && t.source !== 'cuotas' && t.source !== 'fijo' ? ['v', norm(t.person), t.createdAt, t.date, t.accountId].join('|') : null);
+  const m = new Map(); for (const t of list) { const k = key(t); if (k) m.has(k) ? m.get(k).push(t) : m.set(k, [t]); }
+  const out = [], done = new Set();
+  for (const t of list) { const k = key(t), g = k && m.get(k); if (!g || g.length < 2 || !g.some(x => x.type === 'repay' || x.type === 'reimburse')) { out.push(t); continue; } if (done.has(k)) continue; done.add(k);
+    out.push({ group: k, person: t.person, date: t.date, accountId: t.accountId, txns: g, net: g.reduce((s, x) => s + TYPES[x.type].sign * x.amount, 0) }); }
+  return out;
+}
+// Borra movimientos y deja como estaban las deudas, cuotas y gastos fijos que pagaban
+export function removeTxns(st, list) {
+  const ids = new Set(list.map(t => t.id)); st.txns = st.txns.filter(t => !ids.has(t.id)); st.debts = st.debts.filter(d => !ids.has(d.txnId));
+  for (const d of st.debts) if ((d.payments || []).some(p => ids.has(p.txnId))) d.payments = d.payments.filter(p => !ids.has(p.txnId));
+  for (const t of list) unpayTxn(st, t);
+  for (const pl of st.plans) if (ids.has(pl.txnId)) { delete pl.txnId; if (pl.counts) pl.counts = 'all'; } // sin la entrada del préstamo, cada cuota cuenta completa
 }
 
 // Junta todo lo pendiente con una persona en una sola línea "Deuda anterior" (no mueve dinero).
@@ -471,7 +511,7 @@ export function creditAlerts(st, ref = today()) {
 }
 
 // ---------- Compras en cuotas (con banco/tarjeta o con personas) ----------
-// plan: { id, name, dir: 'pay' (tú pagas) | 'receive' (te pagan), withKind: 'card' | 'person', accountId (tarjeta), person,
+// plan: { id, name, dir: 'pay' (tú pagas) | 'receive' (te pagan), withKind: 'card' | 'person' | 'loan' (con capital e intereses), accountId (tarjeta), person (con quién),
 //         n, per (cuota en céntimos), firstDate, categoryId, paid: { [i]: { date, txnId?, before? } } }
 export function cuotaDate(pl, i) { // i desde 0
   const mk = shiftMonth(monthKey(pl.firstDate), i); const day = Number(pl.firstDate.slice(8, 10));
@@ -504,7 +544,7 @@ export function pendingFor(st, note, type, date) {
   for (const r of st.recurring || []) if (!r.paused && named(r.name)) { const late = recurringDue(st, date).find(d => d.r === r); if (late) return { rec: r.id, month: late.month }; if (free(r, mk)) return { rec: r.id, month: mk }; }
   return null;
 }
-export function planLabel(pl) { return pl.withKind === 'card' || !pl.person ? pl.name : `${pl.name} · ${pl.person}`; }
+export function planLabel(pl) { const w = whoOf(pl); return w ? `${pl.name} · ${w}` : pl.name; }
 // Cuotas pendientes que ya tocan (o tocan en 3 días): la más antigua sin pagar de cada plan
 export function cuotasDue(st, ref = today()) {
   const lim = addDays(ref, 3); const out = [];
@@ -514,14 +554,17 @@ export function cuotasDue(st, ref = today()) {
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
+// Calendario de cuotas: todas las que faltan, con quien sea, por mes. Lo vencido va en el mes actual, porque toca pagarlo ahora.
+export function cuotasByMonth(st, dir = 'pay', ref = today()) {
+  const start = monthKey(ref), m = new Map();
+  for (const pl of st.plans || []) if ((pl.dir === 'receive') === (dir === 'receive')) for (const c of planCuotas(pl)) { if (c.paid) continue; let mk = monthKey(c.date); if (mk < start) mk = start;
+    const e = m.get(mk) || { mk, total: 0, items: [] }; e.total += cardPEN(st, pl, c.amount); e.items.push({ pl, ...c }); m.set(mk, e); }
+  const out = [...m.values()].sort((x, y) => x.mk.localeCompare(y.mk)); for (const e of out) e.items.sort((x, y) => x.date.localeCompare(y.date) || y.amount - x.amount); return out;
+}
 // Compromisos por mes (próximos meses): lo que pagarás y lo que te pagarán en cuotas
 export function commitments(st, months = 6, ref = today()) {
-  const start = monthKey(ref); const rows = Array.from({ length: months }, (_, k) => ({ mk: shiftMonth(start, k), pay: 0, receive: 0 }));
-  for (const pl of st.plans || []) for (const c of planCuotas(pl)) {
-    if (c.paid) continue; let mk = monthKey(c.date); if (mk < start) mk = start;
-    const r = rows.find(x => x.mk === mk); if (r) r[pl.dir === 'receive' ? 'receive' : 'pay'] += (pl.withKind === 'card' && accCur(st, pl.accountId) === 'USD') ? Math.round(c.amount * usdRate(st)) : c.amount;
-  }
-  return rows;
+  const at = dir => new Map(cuotasByMonth(st, dir, ref).map(x => [x.mk, x.total])), pay = at('pay'), receive = at('receive'), start = monthKey(ref);
+  return Array.from({ length: months }, (_, k) => shiftMonth(start, k)).map(mk => ({ mk, pay: pay.get(mk) || 0, receive: receive.get(mk) || 0 }));
 }
 // Cuenta con la que se pagó la última cuota: la próxima se registra igual, sin preguntar
 export function planAccount(st, pl) {
@@ -529,17 +572,21 @@ export function planAccount(st, pl) {
   const last = Object.entries(pl.paid || {}).filter(([, x]) => x?.txnId).sort((a, b) => b[0] - a[0]).map(([, x]) => byId(st.txns, x.txnId)).find(Boolean);
   const a = last && byId(st.accounts, last.accountId); return a && !a.archived ? a.id : null;
 }
+// Deja un movimiento como el pago de esa cuota: qué parte es gasto o ingreso y qué parte es lo prestado que vuelve
+export function asCuota(st, pl, i, t) {
+  const capital = loanCapital(pl, i, t.amount), all = capital >= t.amount, get = pl.dir === 'receive';
+  delete t.capital; if (get ? !isLoan(pl) || all : all) { t.type = get ? 'reimburse' : 'repay'; delete t.categoryId; }
+  else { t.type = get ? 'income' : 'expense'; if (get || !t.categoryId) t.categoryId = pl.categoryId; if (capital) t.capital = capital; }
+  if (whoOf(pl)) t.person = whoOf(pl); t.source = 'cuotas'; (pl.paid ||= {})[i] = { date: t.date, txnId: t.id }; return t;
+}
 export function payCuota(st, pl, i, { amount, accountId, date }) {
   const acc = pl.withKind === 'card' ? pl.accountId : accountId;
-  const extra = { note: pl.name, source: 'cuotas', ...(pl.withKind === 'person' ? { person: pl.person } : {}) }; // qué cuota es se ve en Cuotas
-  let t;
-  if (pl.dir === 'receive') t = addTxn(st, { type: 'reimburse', amount, date, accountId: acc, ...extra });
-  else { const capital = loanCapital(pl, i, amount); t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, ...extra, ...(capital ? { capital } : {}), ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) }); }
-  (pl.paid ||= {})[i] = { date, txnId: t.id }; return t;
+  return asCuota(st, pl, i, addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, note: pl.name, ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) })); // qué cuota es se ve en Cuotas
 }
 
 // ---------- Préstamos ----------
-// Un préstamo es un plan con withKind 'loan': { principal (lo que te prestaron), n, per (cuota completa), lender, counts: 'all' | 'interest' }.
+// Una deuda con capital e intereses es un plan con withKind 'loan': { principal (lo prestado), n, per (cuota completa), counts: 'all' | 'interest' }.
+// Sirve en los dos sentidos y con cualquiera. Sin intereses se usa solo si el dinero entró a una cuenta: entonces devolverlo no es gasto.
 // Con el monto, la cuota y el número de cuotas se halla la tasa mensual que las iguala: incluye intereses, seguros y comisiones (por eso es costo total, TCEA).
 export const isLoan = pl => pl.withKind === 'loan';
 const present = (i, per, n) => (i < 1e-9 ? per * n : per * (1 - (1 + i) ** -n) / i);
@@ -552,14 +599,15 @@ export const yearly = i => (1 + i) ** 12 - 1; // tasa mensual a efectiva anual
 export function loanPer(principal, tea, n) { const i = (1 + tea) ** (1 / 12) - 1; return Math.round(i < 1e-9 ? principal / n : principal * i / (1 - (1 + i) ** -n)); }
 // Cada cuota separada en costo (intereses y cargos) y capital, con el capital que falta después de pagarla. Todo en céntimos: el capital suma exacto lo prestado.
 export function loanTable(pl) {
+  const cs = planCuotas(pl); if (cs.reduce((s, c) => s + c.amount, 0) === pl.principal) { let left = pl.principal; return cs.map(c => ({ i: c.i, cost: 0, capital: c.amount, left: left -= c.amount })); }
   const i = loanRate(pl.principal, pl.per, pl.n) || 0; let left = pl.principal; const out = [];
   for (let k = 0; k < pl.n; k++) { let cost = Math.min(pl.per, Math.round(left * i)); let capital = pl.per - cost; if (k === pl.n - 1 || capital > left) { capital = left; cost = Math.max(0, pl.per - capital); } left -= capital; out.push({ i: k, cost, capital, left }); }
   return out;
 }
 export const loanLeft = pl => loanTable(pl).filter(c => !(pl.paid || {})[c.i]).reduce((s, c) => s + c.capital, 0);
-export const loansLeft = st => (st.plans || []).filter(isLoan).reduce((s, pl) => s + loanLeft(pl), 0);
-// Parte de una cuota que no es gasto: solo si el dinero del préstamo entró a una de tus cuentas y lo que compraste con él ya se contó
-export const loanCapital = (pl, i, amount) => (isLoan(pl) && pl.counts === 'interest' ? Math.min(amount, Math.max(0, amount - loanTable(pl)[i].cost)) : 0);
+export const loanCost = pl => loanTable(pl).reduce((s, c) => s + c.cost, 0);
+// Parte de una cuota que es solo lo prestado. Si te la pagan a ti, siempre; si la pagas tú, solo cuando el dinero entró a una de tus cuentas y lo que compraste con él ya se contó
+export const loanCapital = (pl, i, amount) => (isLoan(pl) && (pl.dir === 'receive' || pl.counts === 'interest') ? Math.min(amount, Math.max(0, amount - loanTable(pl)[i].cost)) : 0);
 
 // ---------- Metas de ahorro ----------
 // goal: { id, name, target, deadline?, accountId? (si el ahorro está en una cuenta), entries: [{date, amount}] }

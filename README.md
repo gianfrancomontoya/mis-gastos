@@ -13,8 +13,8 @@ Reemplaza a Monefy.
   (el `.gitignore` los bloquea).
 
 ## Funciones
-Registro rápido (gasto, ingreso, cuotas, dinero entre cuentas), cuentas con saldo, deudas y
-préstamos con una lista de personas y su mensaje de WhatsApp, presupuestos por categoría que pueden cambiar cada mes, préstamos con su costo estimado, reportes por semana, mes, año o fechas elegidas, avisos en un solo lugar, gastos fijos como sugerencias que se
+Registro rápido (gasto, ingreso, cuotas, dinero entre cuentas), cuentas con saldo,
+deudas (lo que debes y lo que te deben, con personas, bancos u otras entidades, en un pago o en cuotas, con o sin intereses) con una lista de personas y su mensaje de WhatsApp, presupuestos por categoría que pueden cambiar cada mes, reportes por semana, mes, año o fechas elegidas, avisos en un solo lugar, gastos fijos como sugerencias que se
 confirman, reportes con la evolución de seis meses y por categoría, búsqueda y filtros, importación desde
 Monefy (CSV, sin duplicar), pegado de movimientos generados por cualquier IA
 (ver `FORMATO-PEGAR.md`), respaldo cifrado, exportación completa en JSON y CSV, bloqueo con PIN y

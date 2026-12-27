@@ -112,21 +112,16 @@ export function shiftMonth(mk, n) {
 }
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 export function monthName(mk, short = false) {
   const [y, m] = mk.split('-').map(Number);
   return short ? `${MES_C[m - 1]} ${String(y).slice(2)}` : `${MESES[m - 1]} ${y}`;
 }
-export function dayLabel(iso) {
-  const t = today();
-  if (iso === t) return 'Hoy';
-  if (iso === addDays(t, -1)) return 'Ayer';
-  const d = parseIso(iso);
-  const base = `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
-  return (d.getFullYear() !== new Date().getFullYear() ? `${base} de ${d.getFullYear()}` : base).replace(/^./, c => c.toUpperCase());
-}
-// Sin año si la fecha está a menos de ~6 meses de hoy ("5 ene" en diciembre se entiende)
-export function shortDate(iso) { const d = parseIso(iso); const near = Math.abs(d - new Date()) < 182 * 864e5; return near ? `${d.getDate()} ${MES_C[d.getMonth()]}` : `${d.getDate()} ${MES_C[d.getMonth()]} ${d.getFullYear()}`; }
+// Dos formas y nada más: con día de la semana para un hecho o un plazo ("Dom 27 dic"), y sin él para rangos y ejes ("27 dic").
+// El año va solo si no es el actual. Nunca "Hoy" ni "Ayer": la fecha sigue siendo cierta aunque se lea otro día.
+const DIA_C = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+export function shortDate(iso) { const d = parseIso(iso), y = d.getFullYear() === parseIso(today()).getFullYear() ? '' : ` ${d.getFullYear()}`; return `${d.getDate()} ${MES_C[d.getMonth()]}${y}`; }
+export const dayDate = iso => `${DIA_C[parseIso(iso).getDay()]} ${shortDate(iso)}`;
+export const dayLabel = iso => dayDate(iso).replace(/^./, c => c.toUpperCase());
 export function daysInMonth(mk) { const [y, m] = mk.split('-').map(Number); return new Date(y, m, 0).getDate(); }
 
 // Normaliza texto para comparar (sin tildes, minúsculas, espacios simples)
