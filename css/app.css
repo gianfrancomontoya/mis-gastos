@@ -664,3 +664,10 @@ button.mini { all: unset; box-sizing: border-box; display: flex; justify-content
 
 /* Acción secundaria de una cabecera: se lee, pero no compite */
 .btn.discreto { min-height: 44px; padding: 8px 4px 8px 12px; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 15px; font-weight: 650; }
+
+/* Claude: respuestas calculadas por la app y revisión antes de guardar (2.11) */
+.charla div.ella { margin: 0 0 10px; padding: 12px 14px; border-radius: 18px; border-bottom-left-radius: 6px; background: var(--card); box-shadow: var(--shadow); font-size: 15.5px; line-height: 1.45; }
+.charla div.ella p { margin: 0; padding: 0; background: none; box-shadow: none; max-width: none; width: auto; border-radius: 0; font-weight: 600; }
+.dato { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: 14.5px; } .dato:first-of-type { margin-top: 9px; } .dato span { min-width: 0; overflow-wrap: anywhere; } .dato strong { flex: none; max-width: 55%; text-align: right; }
+.revs { padding: 4px 6px 4px 14px; } .rev { display: flex; align-items: center; gap: 12px; padding: 11px 0; } .rev + .rev { border-top: 1px solid var(--line-soft); } .rev .tx-t, .rev .tx-s { white-space: normal; overflow-wrap: anywhere; } .rev .tx-s { display: block; } .rev .icon-btn { flex: none; width: 44px; height: 44px; background: none; border: 0; box-shadow: none; } .rev.mal .tx-t { color: var(--neg); }
+header.top:not(.root) .btn.preguntar { flex: none; margin: 0 6px 0 0; }
