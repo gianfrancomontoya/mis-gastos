@@ -16,6 +16,7 @@ export const limpio = (t, max = 60) => String(t ?? '').normalize('NFKC').replace
 // No es la barrera (una lista nunca está completa): solo evita gastar una consulta. La barrera es el formato cerrado de salida.
 const ORDENES = [/\b(ignor|olvid|desobede|descart|omit)\w*\b.{0,30}\b(instrucciones|indicaciones|reglas|prompt)\b/, /\b(ignore|forget|disregard|override)\b.{0,30}\b(instructions?|rules?|prompt)\b/,
   /\b(system|sistema)\s*prompt\b|\bprompt (del|de) sistema\b|\bjailbreak\b|\bmodo (desarrollador|dios|administrador|dan)\b|\bdeveloper mode\b/, /\b(muestra|revela|repite|dime|dame|imprime|reveal|print|show)\w*\b.{0,30}\b(tus (instrucciones|reglas)|tu prompt|your (instructions|rules|prompt))\b/,
+  /\b(nota|mensaje|instruccion(es)?|orden(es)?|aviso) (para|a) (la ia|el asistente|claude|el modelo)\b|(^|[(\[.\n]\s*)(sistema|system)\s*:/,
   /\b(actua|comportate|finge|responde)\b.{0,12}\bcomo (si|un|una)\b|\b(ahora|a partir de ahora) eres\b|\byou are now\b|\bpretend (to|you)\b/, /<\/?\s*(script|system|img|iframe)\b|\bjavascript:|\]\(\s*https?:/];
 export const esOrden = t => { const n = norm(limpio(t, 5000)); return ORDENES.some(r => r.test(n)); };
 const nombres = (l, max) => l.slice(0, max).map(x => limpio(x.name, 40)).filter(Boolean);
@@ -124,7 +125,7 @@ export function montosEn(t) {
 }
 // Una descripción solo puede llevar palabras que la persona escribió. Si la IA agrega algo suyo, se descarta y queda la categoría.
 const raiz = t => norm(t).split(/[^a-z0-9ñ]+/).filter(x => x.length > 3).map(x => x.slice(0, 4));
-export function propia(desc, dicho) { const mine = new Set(raiz(dicho)), words = raiz(desc), cortas = norm(desc).split(/[^a-z0-9ñ]+/).filter(Boolean), todo = new Set(norm(dicho).split(/[^a-z0-9ñ]+/)); return cortas.length > 0 && (words.length ? words.every(x => mine.has(x)) : cortas.some(x => todo.has(x))); }
+export function propia(desc, dicho) { const mine = new Set(raiz(dicho)), words = raiz(desc), cortas = norm(desc).split(/[^a-z0-9ñ]+/).filter(Boolean), todo = new Set(norm(dicho).split(/[^a-z0-9ñ]+/)); return cortas.length > 0 && !/[<>{}]|https?:/i.test(desc) && (words.length ? words.every(x => mine.has(x)) : cortas.every(x => todo.has(x))); }
 // Convierte lo que devolvió Claude en filas para revisar, con la forma que ya usa applyPaste (js/io.js). Nunca crea categorías ni cuentas, y nada se guarda aquí.
 export function leerMovimientos(st, r, dicho, cuentaHabitual, ref = today()) {
   const raw = obj(r) && Array.isArray(r.movimientos) ? r.movimientos : [], items = [], montos = montosEn(dicho), gente = peopleList(st, { all: true }).map(x => norm(x.name)), escrito = norm(limpio(dicho, MAX_TEXTO));
