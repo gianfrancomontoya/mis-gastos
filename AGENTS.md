@@ -41,4 +41,6 @@ Pedidas por su dueño y contrastadas con guías públicas. Cumplirlas en toda pa
 - **Textos objetivos.** Etiquetas con sustantivos y botones con verbos; sin preguntas ni frases de confianza. Una palabra por cosa: Gastos, Ingresos, Transferencia, Presupuesto, Deudas, Cuotas, Registrar, Descripción. (Apple, Writing.)
 - **Antes de registrar un pago pendiente, comprobar que no esté ya anotado** (`maybePaid`), y preguntar. (WCAG 3.3.4, prevención de errores.)
 - Todo lo que se toca mide 44 px o más. (Apple, Accessibility.)
+- **Color con significado.** Cada sección tiene el suyo (`SECTION` en app.js, `data-sec` en css): Inicio turquesa, Deudas coral, Reportes azul, Más ocre; cambia el fondo, la pestaña y la cifra principal (`.sumup`, `.gran`). Los botones son siempre turquesa, lo que entra es verde (`entra`) y lo que sale es coral (`sale`), y siempre lo dice también el texto (WCAG 1.4.1). Las fichas van a color lleno; `inkOn` elige la tinta del ícono. Una prueba mide el contraste en claro y oscuro (WCAG 1.4.3 y 1.4.11): si agregas un color, agrégalo ahí.
+- **Tema** (`setTheme`): Automático, Claro u Oscuro en Ajustes. Todo color nuevo necesita su versión en `@media (prefers-color-scheme: dark)`.
 - El periodo es uno solo para Inicio y Reportes (`period`, `periodBar`), y se elige siempre igual, también en Buscar.

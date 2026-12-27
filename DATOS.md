@@ -29,7 +29,7 @@ solo con su nombre y su saldo.
 v                  1
 settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt,
                      seenAlerts?: avisos de presupuesto ya vistos este mes, period?: "week" | "month" | "year" (cómo prefiere ver Inicio y Reportes),
-                     daysClosed?: true si ve los días cerrados, splitwiseName?: su nombre en Splitwise, ... }
+                     daysClosed?: true si ve los días cerrados, theme?: 'light' | 'dark' (sin él o 'auto', el tema del teléfono), splitwiseName?: su nombre en Splitwise, ... }
 accounts[]         cuentas
 categories[]       categorías
 txns[]             movimientos

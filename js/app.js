@@ -1,4 +1,4 @@
-import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, shortDate, norm, debounce, daysInMonth, uid, validIso, addDays, parsePhone, showPhone } from './util.js';
+import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, shortDate, norm, debounce, daysInMonth, uid, validIso, addDays, parsePhone, showPhone, inkOn } from './util.js';
 import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, totals, PERIODS, periodOf, shiftPeriod, inPeriod, comparePeriod, periodBars, daysBetween, payRecurring, unpayTxn, maybePaid, isLoan, loanRate, loanPer, loanTable, loanLeft, loansLeft, loanCapital, yearly, peopleTotals, budgetStatus, limitIn, setLimit, nextLimit, firstLimit, joinLimits, debtOpen, peopleBalances, peopleList, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, parseRoute, places, isRide, planAccount,
@@ -114,7 +114,9 @@ const accGlyph = a => { const n = norm(a?.name || ''); return a?.kind === 'credi
   : /efectivo|cash|billetera/.test(n) ? 'banknote' : a?.currency === 'USD' ? 'dollar-sign' : /ahorro/.test(n) ? 'piggy-bank' : 'landmark'; };
 // Ficha de ícono: cuadro redondeado teñido con el color (de la categoría o cuenta)
 const safeColor = c => (typeof c === 'string' && /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\))$/i.test(c) ? c : 'var(--accent)'); // un archivo o el chat podrían traer cualquier texto
-const tile = (g, color, cls = '') => { const el = h('span', { class: 'tile ' + cls }, glyph(g)); if (color) el.style.setProperty('--c', safeColor(color)); return el; };
+// Ficha de color lleno: el ícono va blanco, y sobre un color claro va en un tono oscuro de ese mismo color, para que siempre se vea
+const paint = (el, color) => { const c = safeColor(color); el.style.setProperty('--c', c); el.style.setProperty('--i', inkOn(c)); return el; };
+const tile = (g, color, cls = '') => { const el = h('span', { class: 'tile ' + cls }, glyph(g)); return color ? paint(el, color) : el; };
 // Ilustración para pantallas vacías: sol sobre el mar
 function emptyArt() {
   return svgEl('svg', { viewBox: '0 0 160 96', class: 'empty-art', 'aria-hidden': 'true' },
@@ -124,7 +126,7 @@ function emptyArt() {
 }
 // Inicial de una persona en un círculo con su propio color (siempre el mismo para el mismo nombre)
 const avatar = name => { let n = 0; for (const ch of norm(name)) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
-  const el = h('span', { class: 'tile avatar' }, h('b', null, (name || '?').trim().slice(0, 1).toUpperCase())); el.style.setProperty('--c', PALETTE[n % PALETTE.length]); return el; };
+  const el = h('span', { class: 'tile avatar' }, h('b', null, (name || '?').trim().slice(0, 1).toUpperCase())); return paint(el, PALETTE[n % PALETTE.length]); };
 const empty = (title, text, action) => h('div', { class: 'empty' }, emptyArt(), h('strong', null, title), text ? h('p', { class: 'muted small' }, text) : null, action || null);
 const chev = () => h('span', { class: 'chev' }, icon('chev'));
 const card = (...c) => h('section', { class: 'card' }, ...c);
@@ -143,7 +145,7 @@ const seg = (opts, on, pick) => h('div', { class: 'seg' }, opts.map(([k, l]) => 
 // Agregar: siempre el mismo botón, en el mismo lugar (arriba de la lista) y con el nombre de lo que agrega
 const addBtn = (label, fn) => h('button', { type: 'button', class: 'btn agregar', onclick: fn }, glyph('plus', 2.4), h('span', null, label));
 // Cifras en columnas iguales: [etiqueta, texto, clase, alTocar]
-const cifras = list => h('div', { class: 'cifras' }, list.map(([l, v, cls, fn]) => h(fn ? 'button' : 'div', { type: fn ? 'button' : null, onclick: fn || null }, h('small', null, l), h('strong', { class: 'num ' + (cls || '') + (v.length > 12 ? ' chico' : '') }, v))));
+const cifras = list => h('div', { class: 'cifras' }, list.map(([l, v, cls, fn, tone]) => h(fn ? 'button' : 'div', { type: fn ? 'button' : null, class: tone || null, onclick: fn || null }, h('small', null, l), h('strong', { class: 'num ' + (cls || '') + (v.length > 12 ? ' chico' : '') }, v))));
 const bigSize = t => (t.length > 15 ? ' xl' : t.length > 12 ? ' l' : '');
 // Flechas siempre en los bordes y el nombre al centro: cambiar de periodo no mueve nada
 const navBar = (label, { pick, prev, next }) => h('div', { class: 'nav' }, h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Anterior', disabled: !prev, onclick: prev || null }, icon('back', 2.2)),
@@ -262,18 +264,30 @@ async function boot() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) registerSW();
   try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch {}
   if (new URLSearchParams(location.search).get('demo') === '1') {
-    const tema = new URLSearchParams(location.search).get('tema'); if (tema) demoTheme(tema === 'oscuro');
-    const { demoState } = await import('./demo.js'); st = upgrade(demoState()); ui.demo = true; render(); return; // sin PIN, sin guardar
+    const { demoState } = await import('./demo.js'); st = upgrade(demoState()); ui.demo = true; // sin PIN, sin guardar
+    const tema = { oscuro: 'dark', claro: 'light' }[new URLSearchParams(location.search).get('tema')]; if (tema) st.settings.theme = tema; render(); return;
   }
   meta = await db.get('meta');
   if (meta) renderLock(); else renderWelcome();
 }
 
-// Solo en la demostración: ?demo=1&tema=oscuro (o claro) muestra ese tema aunque el teléfono tenga el otro, para revisarlo
-function demoTheme(dark) {
-  for (const sheet of document.styleSheets) for (const r of sheet.cssRules) if (/prefers-color-scheme: dark/.test(r.media?.mediaText || '')) r.media.mediaText = dark ? 'all' : 'not all';
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+// ================= Tema =================
+// Automático sigue al teléfono (en Claude, también al tema de Claude). Claro y Oscuro lo dejan fijo. Se guarda en settings.theme;
+// este aparato recuerda además el último en localStorage, para la pantalla del PIN, donde los datos aún no se abren.
+const THEMES = [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']], themeKey = 'mg-tema'; let theme = 'auto', hostTheme = null, darkRules = null;
+function setTheme(t, keep = false) {
+  t = t === 'dark' || t === 'light' ? t : 'auto'; if (keep) try { localStorage.setItem(themeKey, t); } catch {}
+  if (t === theme) return; const el = document.documentElement; if (theme === 'auto') hostTheme = el.getAttribute('data-theme'); theme = t;
+  try { darkRules ||= [...document.styleSheets].flatMap(x => [...x.cssRules]).filter(x => /prefers-color-scheme: dark/.test(x.media?.mediaText || '')); } catch { darkRules = null; }
+  for (const x of darkRules || []) x.media.mediaText = t === 'auto' ? '(prefers-color-scheme: dark)' : t === 'dark' ? 'all' : 'not all';
+  el.style.colorScheme = t === 'auto' ? '' : t; const a = t === 'auto' ? hostTheme : t; if (a) el.setAttribute('data-theme', a); else el.removeAttribute('data-theme');
+  for (const m of document.querySelectorAll('meta[name=theme-color]')) { m.dataset.auto ||= m.content; m.content = t === 'auto' ? m.dataset.auto : t === 'dark' ? '#0b1519' : '#f5f1ea'; }
 }
+// Claude puede cambiar data-theme con la app abierta: se anota para Automático y se respeta el tema elegido
+new MutationObserver(() => { const el = document.documentElement, a = el.getAttribute('data-theme'); if (theme !== 'auto' && a !== theme) { hostTheme = a; el.setAttribute('data-theme', theme); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+try { setTheme(localStorage.getItem(themeKey)); } catch {}
+// El encabezado se funde con el fondo de color y solo se vuelve sólido cuando algo pasa por debajo
+window.addEventListener('scroll', () => document.body.classList.toggle('bajo', window.scrollY > 6), { passive: true });
 
 function pinInput(kind, attrs = {}) {
   return h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', class: 'pin',
@@ -437,10 +451,13 @@ function cloudLock(reason) {
 
 // ================= Estructura principal =================
 const VIEWS = {};
+// Cada sección tiene su color (fondo, pestaña y cifra principal). Depende de la pantalla y no de cómo se llegó a ella.
+const SECTION = Object.fromEntries(Object.entries({ debts: 'debts person personEdit personPay debtPay debtNew splitwise planEdit loanEdit plan plans', reports: 'reports', more: 'more settings rate goals goalEdit goal budgets recurring recurringFound recurringEdit categories categoryEdit backup restore security about import paste' }).flatMap(([k, v]) => v.split(' ').map(x => [x, k])));
 let looked = false;
 function render() {
   if (!st) return;
   if (CLOUD && !looked) { looked = true; findClaude(); }
+  if ((st.settings.theme || 'auto') !== theme) setTheme(st.settings.theme, !ui.demo);
   const top = ui.stack[ui.stack.length - 1];
   const name = top ? top.view : ui.tab;
   let v;
@@ -459,6 +476,7 @@ function render() {
     [['home', 'home', 'Inicio'], ['debts', 'handshake', 'Deudas'], ['add', 'plus', 'Registrar'], ['reports', 'chart', 'Reportes'], ['more', 'more', 'Más']].map(([k, ic, l]) =>
       k === 'add' ? h('button', { type: 'button', class: 'tab add', onclick: () => go('edit', {}) }, h('i', null, icon('plus', 2.6)), h('span', null, 'Registrar'))
         : h('button', { type: 'button', class: 'tab' + (ui.tab === k && !top ? ' on' : ''), onclick: () => tab(k) }, icon(ic, 1.9), h('span', null, l))));
+  document.body.dataset.sec = SECTION[name] || 'home';
   const key = name + ':' + ui.stack.length; const main = h('main', { class: 'content' + (key !== ui.lastKey ? ' enter' : '') }, v.body); ui.lastKey = key;
   // Guardar queda siempre a la vista, con el mensaje de error pegado encima, aunque el formulario sea largo
   const e = main.querySelector(':scope > .err'), ok = e?.nextElementSibling; if (ok?.matches('.btn.primary')) { const pie = h('div', { class: 'pie' }); e.before(pie); pie.append(e, ok); }
@@ -562,7 +580,7 @@ VIEWS.home = () => {
   return { title: 'Mis Gastos', kicker: kickerToday(), action: acts, body: [
     h('button', { type: 'button', class: 'hero', onclick: () => go('accounts') }, h('span', { class: 'hero-l' }, 'Saldo disponible'), h('span', { class: 'hero-n' + (total.startsWith('-') ? ' neg' : '') + bigSize(total) }, total), h('span', { class: 'hero-go' }, icon('chev', 2.4))),
     periodBar(p, setPeriod),
-    cifras([['Gastos', money(t.exp), '', () => tab('reports')], ['Ingresos', money(t.inc), '', () => go('search', { period: p, type: 'income' })]]),
+    cifras([['Gastos', money(t.exp), '', () => tab('reports'), 'sale'], ['Ingresos', money(t.inc), '', () => go('search', { period: p, type: 'income' }), 'entra']]),
     list.length ? dayList(list) : empty('Sin movimientos', 'No hay movimientos en este periodo.')] };
 };
 // Movimientos agrupados por día. Cada día muestra su total y se puede cerrar; "Ver solo totales" los cierra todos y queda así.
@@ -899,7 +917,7 @@ VIEWS.reports = () => {
   const amount = money(t.exp);
   return { ...head, body: [periodBar(p, setPeriod),
     h('div', { class: 'filtros' }, filterBox(f, 'cat', 'Todas las categorías', catOptions(f.cat).filter(([id]) => byId(st.categories, id).type === 'expense'), render), filterBox(f, 'acc', 'Todas las cuentas', st.accounts.filter(a => a.kind !== 'invest').map(a => [a.id, a.name]), render)),
-    card(h('div', { class: 'gastado' }, h('small', null, one ? `Gastos en ${one.name}` : 'Gastos'), h('strong', { class: 'num' + bigSize(amount) }, amount)),
+    h('section', { class: 'card gran' }, h('div', { class: 'gastado' }, h('small', null, one ? `Gastos en ${one.name}` : 'Gastos'), h('strong', { class: 'num' + bigSize(amount) }, amount)),
       h('p', { class: 'cambio' }, h('span', null, change), h('small', null, why && c.before && !c.same ? `Mayor diferencia: ${why.name}, ${sign(c.why.diff)}${soles(c.why.diff)}` : '')),
       cifras(one ? [['Movimientos', String(t.n)], ['Del total', whole ? `${Math.round(t.exp / whole * 100)}%` : '0%'], ['Por día', money(Math.round(t.exp / days))]]
         : [['Ingresos', money(t.inc, { short: true }), '', () => go('search', { period: p, type: 'income', acc: f.acc })], ['Balance', money(bal, { short: true }), bal < 0 ? 'neg' : 'pos'], ['Por día', money(Math.round(t.exp / days))]])),
@@ -914,13 +932,17 @@ VIEWS.reports = () => {
 // Propósito: llegar a lo que no usas todos los días. Solo nombres; las cifras están adentro.
 const menuItem = (g, color, label, view, sub) => h('button', { type: 'button', class: 'menu-i', onclick: () => go(view) }, tile(g, color), mt(label, sub), chev());
 VIEWS.more = () => {
-  const big = (g, color, label, view) => h('button', { type: 'button', class: 'qtile', onclick: () => go(view) }, tile(g, color), h('span', null, label));
+  const big = (g, color, label, view) => colorize(h('button', { type: 'button', class: 'qtile', onclick: () => go(view) }, tile(g, color), h('span', null, label)), color);
   return { title: 'Más', body: [
     h('div', { class: 'qgrid' }, big('landmark', '#0E6E68', 'Cuentas', 'accounts'), big('target', '#C2861A', 'Presupuestos', 'budgets'), big('repeat', '#7A5C99', 'Gastos fijos', 'recurring'),
       big('piggy-bank', '#D16D8C', 'Metas', 'goals'), big('tags', '#3B9C8F', 'Categorías', 'categories'), big('hard-drive-download', '#1E8A60', 'Respaldo', 'backup')),
     h('div', { class: 'menu mtop' }, menuItem('settings', '#6C7A80', 'Ajustes', 'settings'))] };
 };
 VIEWS.settings = () => ({ title: 'Ajustes', body: [
+  h('h2', { class: 'sec' }, 'Tema'),
+  seg(THEMES, st.settings.theme || 'auto', k => { st.settings.theme = k; setTheme(k, !ui.demo); save(); render(); }),
+  h('p', { class: 'hint tema-h' }, CLOUD ? 'Automático usa el tema de Claude o del teléfono.' : 'Automático usa el tema del teléfono.'),
+  h('h2', { class: 'sec' }, 'Datos y seguridad'),
   h('div', { class: 'menu' }, st.accounts.some(a => a.currency === 'USD') ? menuItem('dollar-sign', '#5E81AC', 'Tipo de cambio', 'rate') : null, menuItem('shield-check', '#7A6BB0', 'Seguridad', 'security')),
   h('h2', { class: 'sec' }, 'Importar movimientos'),
   h('div', { class: 'menu' }, menuItem('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde una IA', 'paste'), menuItem('download', '#A0715A', 'Importar historial', 'import'), menuItem('users', '#D16D8C', 'Saldos de Splitwise', 'splitwise')),
@@ -1097,7 +1119,7 @@ VIEWS.debts = () => {
   if (on === 'people') {
     const people = peopleTotals(st), { owed, iOwe } = netTotals(people);
     const row = x => h('button', { type: 'button', class: 'menu-i', onclick: () => go('person', { name: x.name }) }, avatar(x.name), mt(x.name, `${x.net > 0 ? 'Te debe' : x.net < 0 ? 'Le debes' : 'Sin deudas'}${x.nPlans ? ', con cuotas' : ''}`), x.net ? h('span', { class: 'num amt ' + (x.net > 0 ? 'pos' : 'neg') }, money(Math.abs(x.net))) : null, chev());
-    return { title: 'Deudas', body: [tabs, cifras([['Te deben', money(owed), owed ? 'pos' : ''], ['Debes', money(iOwe), iOwe ? 'neg' : '']]),
+    return { title: 'Deudas', body: [tabs, cifras([['Te deben', money(owed), '', null, 'entra'], ['Debes', money(iOwe), '', null, 'sale']]),
       addBtn('Agregar deuda o persona', () => pickSheet('Agregar', [{ label: 'Deuda', ic: tile('handshake', '#E2674A', 'ci'), pick: () => go('debtNew') }, { label: 'Deuda en cuotas', ic: tile('calendar-clock', '#7A5C99', 'ci'), pick: () => pickSheet('Deuda en cuotas', [{ label: 'Me deben a mí', ic: tile('arrow-down-left', '#1E8A60', 'ci'), pick: () => go('planEdit', { dir: 'receive', withKind: 'person' }) }, { label: 'Debo yo', ic: tile('arrow-up-right', '#E2674A', 'ci'), pick: () => go('planEdit', { dir: 'pay', withKind: 'person' }) }]) },
         { label: 'Persona', ic: tile('users', '#0E6E68', 'ci'), pick: () => go('personEdit', {}) }])),
       people.length ? finder(people, x => x.name, row, { label: 'Buscar persona' }) : empty('Sin personas', 'Agrega a las personas con las que divides gastos o tienes deudas.')] };
@@ -1106,7 +1128,7 @@ VIEWS.debts = () => {
   const loans = st.plans.filter(pl => isLoan(pl) && left(pl)), buys = st.plans.filter(pl => pl.withKind === 'card' && left(pl));
   const cardRow = a => { const ci = creditInfo(st, a); return h('button', { type: 'button', class: 'menu-i', onclick: () => go('account', { id: a.id }) }, tile('credit-card', a.color), mt(a.name, ci.statement ? `${m$(ci.statement, a.id)} vence el ${shortDate(ci.due)}` : ci.owed ? 'Sin pagos por vencer' : 'Sin deuda'), h('span', { class: 'num amt' }, m$(Math.max(0, -bal[a.id]), a.id)), chev()); };
   const group = (name, list, row, cls) => (list.length ? [h('h2', { class: 'sec' }, name), many(list, row, cls)] : null);
-  return { title: 'Deudas', body: [tabs, cifras([['Deuda con bancos', money(bankDebt())], ['Cuotas sin cobrar', money(buys.reduce((s, pl) => s + planPEN(pl, planRemaining(pl)), 0))]]),
+  return { title: 'Deudas', body: [tabs, cifras([['Deuda con bancos', money(bankDebt()), '', null, 'sale'], ['Cuotas sin cobrar', money(buys.reduce((s, pl) => s + planPEN(pl, planRemaining(pl)), 0)), '', null, 'sale']]),
     addBtn('Agregar tarjeta, préstamo o cuotas', () => pickSheet('Agregar', [{ label: 'Tarjeta de crédito', ic: tile('credit-card', '#4A7FB5', 'ci'), pick: () => go('accountEdit', { kind: 'credit' }) }, { label: 'Préstamo', ic: tile('landmark', '#7A5C99', 'ci'), pick: () => go('loanEdit', {}) },
       { label: 'Compra en cuotas nueva', ic: tile('shopping-bag', '#0E6E68', 'ci'), pick: () => go('edit', { inst: true }) }, { label: 'Compra en cuotas que ya estoy pagando', ic: tile('calendar-clock', '#C2861A', 'ci'), pick: () => go('planEdit', { dir: 'pay', withKind: 'card' }) }])),
     st.plans.length ? h('div', { class: 'menu' }, menuItem('calendar-check', '#0E6E68', 'Calendario de cuotas', 'plans', 'Pagos de los próximos meses')) : null,
@@ -1126,7 +1148,7 @@ VIEWS.person = (p) => {
   const cuotas = st.plans.filter(pl => pl.withKind === 'person' && norm(pl.person) === norm(p.name) && planPaidCount(pl) < pl.n);
   const on = p.tab || 'open', find = l => finder(l, d => `${d.note || ''} ${d.date}`, row, { cls: 'card', label: 'Buscar deuda' }); const none = t => h('p', { class: 'muted center' }, t); const total = money(Math.abs(net));
   return { title: p.name, action: headBtn('edit', 'Editar nombre o celular', () => go('personEdit', { name: p.name })), body: [
-    h('div', { class: 'sumup' }, h('small', null, net > 0 ? 'Te debe' : net < 0 ? 'Le debes' : 'Saldo'), h('strong', { class: 'num ' + (net > 0 ? 'pos' : net < 0 ? 'neg' : '') + bigSize(total) }, total)),
+    h('div', { class: 'sumup' + (net > 0 ? ' entra' : net < 0 ? ' sale' : '') }, h('small', null, net > 0 ? 'Te debe' : net < 0 ? 'Le debes' : 'Saldo'), h('strong', { class: 'num' + bigSize(total) }, total)),
     msg ? [h('div', { class: 'row gap' }, btn(net ? 'Registrar pago' : 'Compensar', () => go('personPay', { name: p.name }), 'primary'),
         h('a', { class: 'btn wa', href: `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(msg.text)}`, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp')),
       phone ? null : btn('Agregar su celular', () => go('personEdit', { name: p.name }), 'link block'),

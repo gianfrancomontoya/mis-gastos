@@ -28,6 +28,9 @@ test('todas las pantallas abren dentro de Claude con datos de todo tipo', async 
 
 test('todas las pantallas abren en la app independiente (demostración)', async () => { const a = await abrir({ modo: 'solo', url: 'http://localhost/?demo=1&tema=oscuro' }); assert.equal(a.w.document.documentElement.style.colorScheme, 'dark'); assert.ok((await recorre(a)).size > 25); assert.deepEqual(a.errores, []); assert.deepEqual(a.red, []); });
 
+test('Ajustes cambia el tema y Claude no lo pisa', async () => { const a = await entra(await estadoCompleto()); const el = a.w.document.documentElement; el.setAttribute('data-theme', 'light'); await a.toca('Más'); await a.toca('Ajustes'); await a.toca('Oscuro'); assert.equal(el.getAttribute('data-theme'), 'dark'); assert.equal(el.style.colorScheme, 'dark'); assert.equal(a.boton('Oscuro').getAttribute('aria-pressed'), 'true');
+  el.setAttribute('data-theme', 'light'); await espera(5); assert.equal(el.getAttribute('data-theme'), 'dark', 'el tema elegido manda'); await a.hasta(() => Object.values(a.db.volcado()).some(d => d.settings?.theme === 'dark'), 'tema guardado'); await a.toca('Automático'); assert.equal(el.getAttribute('data-theme'), 'light', 'vuelve el tema de Claude'); assert.equal(el.style.colorScheme, ''); assert.deepEqual(a.errores, []); });
+
 test('la demostración no puede borrar la bóveda de verdad', async () => { const a = await abrir({ modo: 'solo', url: 'http://localhost/?demo=1' }); const db = await import(pathToFileURL(path.join(RAIZ, 'js/db.js')).href); await db.set('vault', 'de verdad'); await ajustes(a, /^Seguridad/); await a.escribe('Escribe BORRAR', 'BORRAR'); await a.toca('Borrar todo'); assert.equal(a.boton('Borrar'), undefined); assert.equal(await db.get('vault'), 'de verdad'); });
 
 test('textos con HTML se muestran como texto, y colores o íconos raros no pasan', async () => {

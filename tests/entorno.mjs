@@ -17,7 +17,7 @@ export async function abrir({ modo, db = null, url = 'http://localhost/', agente
   const dom = new JSDOM(fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/, ''), { url, pretendToBeVisual: true });
   const w = dom.window;
   const pon = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-  for (const k of ['window', 'document', 'location', 'HTMLElement', 'Node', 'Event', 'File', 'localStorage', 'MouseEvent', 'history']) pon(k, k === 'window' ? w : w[k]);
+  for (const k of ['window', 'document', 'location', 'HTMLElement', 'Node', 'Event', 'File', 'localStorage', 'MouseEvent', 'history', 'MutationObserver']) pon(k, k === 'window' ? w : w[k]);
   if (agente) Object.defineProperty(w.navigator, 'userAgent', { value: agente, configurable: true });
   pon('navigator', w.navigator); pon('crypto', webcrypto);
   w.matchMedia = () => ({ matches: false, addEventListener() {} }); pon('matchMedia', w.matchMedia); w.scrollTo = () => {};

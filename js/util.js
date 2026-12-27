@@ -135,3 +135,10 @@ export function norm(t) {
 }
 
 export function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+// Tinta de un ícono sobre un color lleno: blanca si se distingue (3 a 1, WCAG 1.4.11); si no, un tono oscuro de ese color.
+export function inkOn(color) {
+  const m = /^#([0-9a-f]{6})/i.exec(color); if (!m) return 'var(--accent-ink)';
+  const c = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)), l = c.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+  return 1.05 / (l + 0.05) >= 3 ? '#ffffff' : '#' + c.map(v => Math.round(v * 0.3).toString(16).padStart(2, '0')).join('');
+}
