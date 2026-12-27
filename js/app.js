@@ -9,7 +9,7 @@ import { donut, monthBars } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.5.2';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; en el iPhone (PWA), cifrados en el teléfono.
@@ -552,7 +552,7 @@ VIEWS.edit = (p) => {
   const amt = h('input', { class: 'amount', inputmode: 'decimal', placeholder: '0', value: F.amount, disabled: fixedAmount, 'aria-label': 'Monto', oninput: e => { F.amount = e.target.value; fit(); updMine(); fxInfo();
     if (fx && toAmt && !F._toTouched && usdRate(st)) { const a = parseAmount(F.amount); if (a) { toAmt.value = F.toAmount = centsToInput(fromCur === 'USD' ? Math.round(a * usdRate(st)) : Math.round(a / usdRate(st))); fxInfo(); } } } });
   if (toAmt) toAmt.addEventListener('input', () => { F._toTouched = true; });
-  const fit = () => { const v = amt.value || '0'; const dots = (v.match(/[.,]/g) || []).length; amt.style.width = ((v.length - dots) * 0.95 + dots * 0.45 + 0.25).toFixed(2) + 'ch'; }; fit(); // el campo crece con el número, para que "S/" quede pegado
+  const fit = () => { const v = amt.value || '0'; const dots = (v.match(/[.,]/g) || []).length; amt.style.width = ((v.length - dots) * 0.86 + dots * 0.5 + 0.15).toFixed(2) + 'ch'; }; fit(); // el campo crece con el número, para que "S/" quede pegado
   // Una línea del formulario que se abre como desplegable
   const drop = (label, ic, text, onclick, { unset = false, lead = null } = {}) => h('button', { type: 'button', class: 'drop' + (unset ? ' unset' : ''), 'aria-label': `${label}: ${unset ? 'elegir' : text}`, onclick }, ic, h('span', { class: 'dt' }, lead ? h('small', null, lead) : null, text), glyph('chevron-right', 2.2));
   const setCat = id => { F.categoryId = id; const n = catDrop(); catEl.replaceWith(n); catEl = n; };
@@ -714,7 +714,7 @@ VIEWS.more = () => {
       menuItem('settings', '#6C7A80', 'Ajustes', 'settings'))] };
 };
 VIEWS.settings = () => ({ title: 'Ajustes', body: [
-  h('div', { class: 'menu' }, menuItem('tags', '#3B9C8F', 'Categorías', 'categories'), st.accounts.some(a => a.currency === 'USD') ? menuItem('dollar-sign', '#5E81AC', 'Tipo de cambio', 'rate') : null, menuItem('shield-check', 'var(--text)', 'Seguridad', 'security')),
+  h('div', { class: 'menu' }, menuItem('tags', '#3B9C8F', 'Categorías', 'categories'), st.accounts.some(a => a.currency === 'USD') ? menuItem('dollar-sign', '#5E81AC', 'Tipo de cambio', 'rate') : null, menuItem('shield-check', '#7A6BB0', 'Seguridad', 'security')),
   h('h2', { class: 'sec' }, 'Traer movimientos'),
   h('div', { class: 'menu' }, menuItem('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde tu IA', 'paste'), menuItem('download', '#A0715A', 'Importar historial', 'import'), menuItem('users', '#D16D8C', 'Saldos de Splitwise', 'splitwise')),
   h('div', { class: 'menu mtop' }, menuItem('info', '#6C7A80', 'Cómo funciona', 'about')),
@@ -1031,6 +1031,11 @@ function goalBar(x) {
     h('div', { class: 'budget-h' }, h('span', { class: 'lbl-i' }, tile('piggy-bank', '#D16D8C', 'sm'), x.g.name), h('span', null, `${money(x.saved)} de ${money(x.g.target)}`)), bar,
     x.done ? h('small', { class: 'pos' }, '¡Meta cumplida!') : x.perMonth ? h('small', { class: 'muted' }, `Te faltan ${money(x.left)}: unos ${money(x.perMonth)} al mes`) : h('small', { class: 'muted' }, `Te faltan ${money(x.left)}`));
 }
+// Cabecera de un detalle con avance: el número que importa, la barra y una línea.
+function progressHead(label, amount, pct, note) {
+  const bar = h('div', { class: 'bar big' }, h('div', { class: 'fill' })); bar.firstChild.style.width = Math.round(Math.min(1, Math.max(0, pct)) * 100) + '%';
+  return h('div', { class: 'sumup prog' }, h('small', null, label), h('strong', null, amount), bar, h('small', null, note));
+}
 function planBar(pl) {
   const paid = planPaidCount(pl); const bar = h('div', { class: 'bar' }, h('div', { class: 'fill' })); bar.firstChild.style.width = Math.round(paid / pl.n * 100) + '%';
   return h('button', { type: 'button', class: 'budget rowbtn col', onclick: () => go('plan', { id: pl.id }) },
@@ -1100,11 +1105,12 @@ VIEWS.planEdit = (p) => {
 };
 VIEWS.plan = (p) => {
   const pl = byId(st.plans, p.id); if (!pl) { setTimeout(back); return { title: '', body: [] }; }
-  const cs = planCuotas(pl); const next = cs.find(c => !c.paid);
+  const cs = planCuotas(pl); const next = cs.find(c => !c.paid), paid = planPaidCount(pl);
   return { title: pl.name, action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Editar', onclick: () => go('planEdit', { id: pl.id }) }, icon('edit')), body: [
-    card(planBar(pl), h('p', { class: 'muted small' }, pl.withKind === 'card' ? `Con ${accName(pl.accountId)}. Cada cuota se registra como gasto en la tarjeta el mes que te la cobran.`
+    progressHead(paid === pl.n ? 'Completada' : 'Faltan', money(paid === pl.n ? 0 : planRemaining(pl), { cur: planCur(pl) }), paid / pl.n, `${paid} de ${pl.n} cuotas`),
+    next ? btn(`${pl.dir === 'receive' ? 'Me pagó' : 'Pagué'} la cuota ${next.i + 1}`, () => go('planPay', { id: pl.id, i: next.i }), 'primary block') : null,
+    h('p', { class: 'muted small center' }, pl.withKind === 'card' ? `Con ${accName(pl.accountId)}. Cada cuota se registra como gasto en la tarjeta el mes que te la cobran.`
       : pl.dir === 'receive' ? `${pl.person} te paga en cuotas. Lo que entra no cuenta como ingreso.` : `Le pagas a ${pl.person}. Cada cuota se registra como gasto cuando la pagas.`),
-      next ? btn(`${pl.dir === 'receive' ? 'Me pagó' : 'Pagué'} la cuota ${next.i + 1}`, () => go('planPay', { id: pl.id, i: next.i }), 'primary block') : null),
     fold('Todas las cuotas', cs.map(c => h('div', { class: 'mini' }, h('span', null, `${c.i + 1}. ${shortDate(c.date)}`),
       h('span', { class: c.paid ? 'pos' : c.date < today() ? 'neg' : 'muted' }, `${money(c.amount, { cur: planCur(pl) })} ${c.paid ? '✔' : c.date < today() ? '· vencida' : ''}`)))),
     btn('Borrar', async () => { if (!await confirmBox('¿Borrar estas cuotas? Los pagos ya registrados se quedan en tus movimientos.')) return; st.plans = st.plans.filter(x => x !== pl); ui.stack.pop(); commit('Borrado'); }, 'danger block')] };
@@ -1163,9 +1169,10 @@ VIEWS.goal = (p) => {
   const amt = h('input', { inputmode: 'decimal', placeholder: '0.00' }); const err = h('p', { class: 'err' });
   const add = sign => () => { const a = parseAmount(amt.value); if (!a || a <= 0) return (err.textContent = 'Monto inválido.'); (g.entries ||= []).push({ date: today(), amount: sign * a }); commit(sign > 0 ? 'Ahorro anotado' : 'Retiro anotado'); };
   return { title: g.name, action: h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Editar', onclick: () => go('goalEdit', { id: g.id }) }, icon('edit')), body: [
-    card(goalBar({ g, ...x }), g.deadline ? h('p', { class: 'small muted' }, `Para el ${shortDate(g.deadline)}${x.perMonth ? `: separa unos ${money(x.perMonth)} al mes durante ${x.monthsLeft} mes${x.monthsLeft === 1 ? '' : 'es'}` : ''}.`) : null),
+    progressHead('Llevas', money(x.saved), x.pct, x.done ? '¡Meta cumplida!' : `De ${money(g.target)}${g.deadline ? `, para el ${shortDate(g.deadline)}` : ''}`),
+    x.perMonth && !x.done ? h('p', { class: 'center muted' }, `Separa unos ${money(x.perMonth)} al mes y llegas.`) : null,
     g.accountId ? h('p', { class: 'muted small' }, `El avance es el saldo de ${accName(g.accountId)}. Para sumar, transfiere dinero a esa cuenta.`)
-      : card(h('h2', null, 'Anotar'), amt, err, h('div', { class: 'row gap' }, btn('+ Separé', add(1), 'primary'), btn('− Usé', add(-1), '')),
+      : card(h('h2', null, '¿Separaste o usaste?'), amt, err, h('div', { class: 'row gap' }, btn('+ Separé', add(1), 'primary'), btn('− Usé', add(-1), '')),
         h('p', { class: 'muted small' }, 'Es una separación para ti: el dinero sigue en tus cuentas.'),
         (g.entries || []).slice(-10).reverse().map(e => h('div', { class: 'mini' }, h('span', null, shortDate(e.date)), h('span', { class: e.amount > 0 ? 'pos' : 'neg' }, signedMoney(e.amount)))))] };
 };
@@ -1421,12 +1428,12 @@ VIEWS.paste = (p) => {
         save(); toast(`Guardados ${r.n} registros`); ui.stack.pop(); render();
       }, 'primary block') : null));
   }
-  if (!CLOUD && !parsed) body.push(card(h('h2', null, 'Primera vez con una IA'),
+  if (!CLOUD && !parsed) body.push(fold('Primera vez con una IA',
     h('p', { class: 'muted small' }, 'Pásale estas instrucciones una vez y luego escríbele tus gastos como te salgan. Llevan los nombres de tus categorías y cuentas, sin montos.'),
-    btn('Copiar instrucciones para la IA', () => copyText(aiInstructions(), 'Instrucciones copiadas'), 'block'),
-    h('p', { class: 'muted small' }, 'Para que analice tus números, cópiale este resumen. Incluye tus saldos y totales del mes: pégalo solo donde confíes.'),
+    btn('Copiar instrucciones para la IA', () => copyText(aiInstructions(), 'Instrucciones copiadas'), 'block')), fold('Que analice tus números',
+    h('p', { class: 'muted small' }, 'Cópiale este resumen. Incluye tus saldos y totales del mes: pégalo solo donde confíes.'),
     btn('Copiar resumen para analizar', () => copyText(financeSummary(), 'Resumen copiado'), 'block')));
-  body.push(h('details', { class: 'help' }, h('summary', null, 'Formato'), FORMAT_HELP.map(l => h('p', { class: 'mono small' }, l)),
+  body.push(fold('Formato', FORMAT_HELP.map(l => h('p', { class: 'mono small' }, l)),
     h('p', { class: 'small muted' }, 'Tus categorías: ' + activeCats('expense').map(c => c.name).join(', ') + '. Ingresos: ' + activeCats('income').map(c => c.name).join(', ') + '. Cuentas: ' + activeAccs().map(a => a.name).join(', ') + '.')));
   return { title: CLOUD ? (p._note !== undefined || parsed ? 'Revisa y guarda' : 'Pegar movimientos') : 'Pegar desde tu IA', body };
 };

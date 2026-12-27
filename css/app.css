@@ -36,7 +36,7 @@ p { margin: 8px 0; }
 strong { font-weight: 750; }
 .muted { color: var(--muted); } .small { font-size: 14px; } .center { text-align: center; } .mono { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
 .pos { color: var(--pos); } .neg { color: var(--neg); } .warn-t { color: var(--warn); }
-.err { color: var(--neg); font-size: 15px; margin: 8px 0; } .err:empty { display: none; }
+.err { color: var(--neg); font-size: 15px; margin: 8px 0; } .err:empty { display: none; } .err + .row.gap { margin-top: 12px; } .card > input + input { margin-top: 10px; }
 .block-s { display: block; font-size: 13px; margin-top: 2px; font-weight: 500; }
 .mtop { margin-top: 14px; }
 .num { font-variant-numeric: tabular-nums; }
@@ -208,7 +208,7 @@ input.amount:focus { box-shadow: none; }
 .mine { font-size: 15px; font-weight: 700; margin-top: 10px; color: var(--accent); } .mine.neg { color: var(--neg); }
 
 /* ---------- Barras de progreso ---------- */
-.budget { margin: 14px 0; }
+.budget { margin: 14px 0; } .card > .budget:first-child, .card > :first-child > .budget:first-child { margin-top: 0; } .card > .budget:last-child, .card > :last-child > .budget:last-child { margin-bottom: 0; }
 .budget-h { display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 600; margin-bottom: 8px; gap: 10px; font-variant-numeric: tabular-nums; }
 .budget-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar { height: 9px; background: var(--chip); border-radius: 999px; overflow: hidden; }
@@ -280,7 +280,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 15px; font-varian
 .facts { padding-left: 20px; margin: 8px 0; } .facts li { margin: 6px 0; }
 .pv { padding: 8px 0 8px 12px; border-left: 3px solid var(--pos); margin: 8px 0; }
 .pv.bad { border-color: var(--neg); }
-details.help { margin-top: 16px; } details.help summary { font-weight: 750; color: var(--accent); cursor: pointer; padding: 10px 0; }
 details.help p { margin: 4px 0; }
 
 /* ---------- Colores e íconos ---------- */
@@ -423,7 +422,7 @@ input.desc { border: 0; background: transparent; border-radius: 0; min-height: 5
 .qtile:active { transform: scale(.97); } .qtile .tile { width: 46px; height: 46px; border-radius: 16px; } .qtile .tile svg { width: 23px; height: 23px; }
 
 /* Una cifra arriba, detalle cerrado abajo */
-.sumup { text-align: center; padding: 8px 0 22px; } .sumup strong { display: block; font-size: 36px; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; } .sumup.two { display: flex; } .sumup.two > * { flex: 1; } .sumup.two strong { font-size: 24px; }
+.sumup { text-align: center; padding: 8px 0 22px; } .sumup strong { display: block; font-size: 36px; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; } .sumup.prog .bar { margin: 14px 0 9px; } .sumup.two { display: flex; } .sumup.two > * { flex: 1; } .sumup.two strong { font-size: 24px; }
 h2.sec { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 700; } h2.sec.tot { display: flex; justify-content: space-between; gap: 10px; } main > h2.sec:first-child { margin-top: 4px; }
 .card.fold { padding: 0; } .fold summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; padding: 12px 18px; font-weight: 700; cursor: pointer; border-radius: var(--r); } .fold summary::-webkit-details-marker { display: none; }
 .fold summary svg { width: 18px; height: 18px; color: var(--muted); transition: transform .2s var(--ease); } .fold[open] summary svg { transform: rotate(90deg); } .fold-b { padding: 0 18px 18px; } .fold-b > :first-child { margin-top: 0; border-top: 0; }
