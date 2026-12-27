@@ -532,7 +532,7 @@ function groupRow(g) {
 function groupSheet(g) {
   const what = t => (t.type === 'expense' ? `Gasto en ${catOf(t)?.name || 'Sin categoría'}` : t.type === 'reimburse' ? `Deuda de ${g.person}: no es ingreso` : 'Deuda tuya: no es gasto');
   const row = t => h('button', { type: 'button', class: 'mini', onclick: () => { ov.close(); go('edit', { id: t.id }); } }, mt((t.note || '').trim() || TYPES[t.type].label, what(t)), h('span', { class: 'num' }, `${TYPES[t.type].sign > 0 ? '+' : '−'}${m$(t.amount, t.accountId)}`));
-  const ov = sheet(`Cuenta con ${g.person}`, [h('p', { class: 'muted small' }, `${dayLabel(g.date)} · ${accName(g.accountId)}`), h('div', { class: 'detalle' }, g.txns.map(row), h('div', { class: 'mini total' }, h('span', null, g.net > 0 ? 'Te pagó' : g.net < 0 ? 'Le pagaste' : 'Diferencia'), h('strong', { class: 'num' }, m$(Math.abs(g.net), g.accountId))))],
+  const ov = sheet(`Cuenta con ${g.person}`, [h('p', { class: 'muted small' }, `${dayLabel(g.date)} · ${accName(g.accountId)}`), h('div', { class: 'detalle' }, [...g.txns].sort((x, y) => (y.type === 'expense') - (x.type === 'expense')).map(row), h('div', { class: 'mini total' }, h('span', null, g.net > 0 ? 'Te pagó' : g.net < 0 ? 'Le pagaste' : 'Diferencia'), h('strong', { class: 'num' }, m$(Math.abs(g.net), g.accountId))))],
     { foot: btn('Borrar este pago', async () => { if (!await confirmBox(`¿Borrar el pago completo? Se borran sus ${g.txns.length} movimientos y las deudas vuelven a quedar pendientes.`)) return; ov.close(); removeTxns(st, g.txns); commit('Pago borrado'); }, 'link danger block') });
 }
 const rowOf = x => (x.txns ? groupRow(x) : txRow(x));
