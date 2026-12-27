@@ -12,9 +12,9 @@ export const espera = ms => new Promise(r => setTimeout(r, ms));
 export { DbFalsa } from './db-falsa.mjs';
 
 // ---------- Abre la app ----------
-export async function abrir({ modo, db = null, url = 'http://localhost/', agente = null, claude = null }) {
+export async function abrir({ modo, db = null, url = 'http://localhost/', agente = null, claude = null, pagina = 'index.html' }) {
   const red = []; const errores = []; const archivos = []; let porElegir = null;
-  const dom = new JSDOM(fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/, ''), { url, pretendToBeVisual: true });
+  const dom = new JSDOM(fs.readFileSync(path.join(RAIZ, pagina), 'utf8').replace(/<script[^>]*><\/script>/, ''), { url, pretendToBeVisual: true });
   const w = dom.window;
   const pon = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   for (const k of ['window', 'document', 'location', 'HTMLElement', 'Node', 'Event', 'File', 'localStorage', 'MouseEvent', 'history', 'MutationObserver']) pon(k, k === 'window' ? w : w[k]);

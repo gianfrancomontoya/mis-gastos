@@ -1,0 +1,29 @@
+{
+  "name": "Cometa",
+  "short_name": "Cometa",
+  "lang": "es-PE",
+  "start_url": "./cometa.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f1ea",
+  "theme_color": "#3f9fd6",
+  "icons": [
+    {
+      "src": "icons/cometa-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/cometa-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/cometa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./cometa.html"
+}

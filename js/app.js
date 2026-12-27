@@ -11,6 +11,9 @@ import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
 const APP_VERSION = '2.10.0';
 const root = document.getElementById('app');
+// Con qué ícono y nombre se abrió la app: los trae la página (index.html o una de tools/iconos.py), así se conocen antes del PIN
+const ICONO = root.dataset.icono || '', NOMBRE = root.dataset.nombre || 'Mis Gastos';
+const ICONOS = [['', 'Mis Gastos'], ['marea', 'Marea'], ['cumbre', 'Cumbre'], ['maceta', 'Maceta'], ['cometa', 'Cometa'], ['faro', 'Faro']];
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; fuera de Claude (PWA), cifrados en el teléfono.
 const CLOUD = typeof globalThis.claude?.use === 'function';
@@ -338,8 +341,7 @@ function renderWelcome() {
     } catch (e) { console.error(e); err.textContent = 'No se pudo crear la bóveda: ' + e.message; create.disabled = false; create.textContent = 'Crear mi bóveda'; }
   }, 'primary block');
   root.replaceChildren(h('main', { class: 'welcome' },
-    h('div', { class: 'logo' }, 'S/'),
-    h('h1', null, 'Mis Gastos'),
+    logo(), h('h1', null, NOMBRE),
     h('p', { class: 'muted' }, 'Tu app privada de gastos. Todo se guarda cifrado solo en este teléfono: no hay servidor, cuentas ni anuncios.'),
     !isStandalone() ? installNote() : null,
     card(h('h2', null, 'Crea tu PIN'),
@@ -376,14 +378,14 @@ function renderLock(reason) {
   }
   p.addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
   root.replaceChildren(h('main', { class: 'welcome lock' },
-    h('div', { class: 'logo' }, 'S/'), h('h1', null, 'Mis Gastos'),
+    logo(), h('h1', null, NOMBRE),
     card(field(kind === 'digits' ? 'Ingresa tu PIN' : 'Ingresa tu contraseña', p), err, go2),
     h('p', { class: 'muted small center' }, 'Tus datos están cifrados en este teléfono.')));
   setTimeout(() => p.focus(), 50);
 }
 
 // ================= Modo cuenta de Claude =================
-const logo = () => h('div', { class: 'logo' }, 'S/');
+const logo = () => (ICONO ? h('img', { class: 'logo-i', src: `icons/${ICONO}-192.png`, alt: '' }) : h('div', { class: 'logo' }, 'S/'));
 const attemptsKey = 'mg-attempts';
 let attemptsMem = { fails: 0, until: 0 }; // si el navegador no deja guardar, al menos cuenta mientras la app está abierta
 const getAttempts = () => { try { const a = JSON.parse(localStorage.getItem(attemptsKey)); if (a && (a.fails || 0) >= attemptsMem.fails) return a; } catch {} return attemptsMem; };
@@ -396,10 +398,10 @@ function redrawIfIdle() {
 }
 async function cloudBoot() {
   const msg = h('p', { class: 'muted' }, 'Abriendo tus datos…');
-  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, 'Mis Gastos'), msg));
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE), msg));
   const slow = setTimeout(() => { msg.textContent = 'Está tardando más de lo normal. Revisa tu conexión; sigo intentando.'; }, 10000);
   cloud = await cloudConnect(90000);
-  if (!cloud) { clearTimeout(slow); msg.textContent = 'No pude abrir tus datos. Abre Mis Gastos desde tu cuenta de Claude, con la sesión iniciada.'; return; }
+  if (!cloud) { clearTimeout(slow); msg.textContent = 'No pude abrir tus datos. Abre la app desde tu cuenta de Claude, con la sesión iniciada.'; return; }
   let data;
   try { data = await cloud.load(); } catch (e) { clearTimeout(slow); console.error(e); msg.textContent = 'No pude leer tus datos ahora. Vuelve a abrir la app en un momento.'; return; }
   clearTimeout(slow);
@@ -428,7 +430,7 @@ function cloudWelcome() {
       toast('Listo. Tu app está en tu cuenta de Claude.');
     } catch (e) { console.error(e); err.textContent = 'No se pudo guardar. Intenta de nuevo.'; create.disabled = false; create.textContent = 'Crear mi PIN y empezar'; }
   }, 'primary block');
-  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, 'Mis Gastos'),
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE),
     h('p', { class: 'muted' }, 'Tu app de gastos, ahora dentro de tu cuenta de Claude. Puedes decirle a Claude en el chat lo que gastaste y él lo registra aquí, y revisar tus números con él.'),
     card(h('h2', null, 'Crea tu PIN'),
       h('p', { class: 'muted small' }, 'Protege la entrada a la app en este dispositivo. Tus datos se guardan en tu cuenta de Claude (no cifrados con el PIN), para que Claude pueda leerlos y ayudarte.'),
@@ -454,7 +456,7 @@ function cloudLock(reason) {
     go2.disabled = false; go2.textContent = 'Abrir'; p.focus();
   }
   p.addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
-  root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, 'Mis Gastos'),
+  root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, NOMBRE),
     card(field(kind === 'digits' ? 'Ingresa tu PIN' : 'Ingresa tu contraseña', p), err, go2),
     h('p', { class: 'muted small center' }, 'Tus datos están en tu cuenta de Claude.')));
   setTimeout(() => p.focus(), 50);
@@ -463,7 +465,7 @@ function cloudLock(reason) {
 // ================= Estructura principal =================
 const VIEWS = {};
 // Cada sección tiene su color (fondo, pestaña y cifra principal). Depende de la pantalla y no de cómo se llegó a ella.
-const SECTION = Object.fromEntries(Object.entries({ debts: 'debts people person personEdit personPay debtPay debtNew splitwise plan plans', reports: 'reports', more: 'more settings rate accounts accountEdit invest goals goalEdit goal budgets recurring recurringFound recurringEdit categories categoryEdit backup restore security about import paste' }).flatMap(([k, v]) => v.split(' ').map(x => [x, k])));
+const SECTION = Object.fromEntries(Object.entries({ debts: 'debts people person personEdit personPay debtPay debtNew splitwise plan plans', reports: 'reports', more: 'more settings icons rate accounts accountEdit invest goals goalEdit goal budgets recurring recurringFound recurringEdit categories categoryEdit backup restore security about import paste' }).flatMap(([k, v]) => v.split(' ').map(x => [x, k])));
 let looked = false;
 function render() {
   if (!st) return;
@@ -476,7 +478,7 @@ function render() {
   catch (e) { // un dato inesperado no debe dejar la app en blanco
     console.error(e);
     v = { title: 'Algo falló', body: [card(h('h2', null, 'No pude mostrar esta pantalla'), h('p', { class: 'muted small' }, 'Tus datos no se tocaron. Baja una copia y cuéntale a Claude qué pantalla abrías.'),
-      btn('Exportar todo (JSON) sin cifrar', () => downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json'), 'block'))] };
+      btn('Exportar todo (JSON) sin cifrar', () => downloadFile(`datos-${today()}.json`, exportJson(st), 'application/json'), 'block'))] };
   }
   // En las pestañas: título grande a la izquierda; dentro de una pantalla: título centrado con "Atrás"
   const header = top
@@ -978,11 +980,22 @@ VIEWS.settings = () => ({ title: 'Ajustes', body: [
   seg(THEMES, st.settings.theme || 'auto', k => { st.settings.theme = k; setTheme(k, !ui.demo); save(); render(); }),
   h('p', { class: 'hint tema-h' }, CLOUD ? 'Automático usa el tema de Claude o del teléfono.' : 'Automático usa el tema del teléfono.'),
   h('h2', { class: 'sec' }, 'Datos y seguridad'),
-  h('div', { class: 'menu' }, st.accounts.some(a => a.currency === 'USD') ? menuItem('dollar-sign', '#5E81AC', 'Tipo de cambio', 'rate') : null, menuItem('shield-check', '#7A6BB0', 'Seguridad', 'security')),
+  h('div', { class: 'menu' }, st.accounts.some(a => a.currency === 'USD') ? menuItem('dollar-sign', '#5E81AC', 'Tipo de cambio', 'rate') : null, menuItem('shield-check', '#7A6BB0', 'Seguridad', 'security'), CLOUD ? null : menuItem('smartphone', '#0E6E68', 'Ícono y nombre', 'icons')),
   h('h2', { class: 'sec' }, 'Importar movimientos'),
   h('div', { class: 'menu' }, menuItem('clipboard-paste', '#5D6F9E', CLOUD ? 'Pegar varios movimientos' : 'Pegar desde una IA', 'paste'), menuItem('download', '#A0715A', 'Importar historial', 'import'), menuItem('handshake', '#D16D8C', 'Saldos de Splitwise', 'splitwise')),
   h('div', { class: 'menu mtop' }, menuItem('info', '#6C7A80', 'Cómo funciona', 'about')),
-  h('p', { class: 'muted small center' }, `Mis Gastos ${APP_VERSION}`)] });
+  h('p', { class: 'muted small center' }, `${NOMBRE} ${APP_VERSION}`)] });
+// Fuera de Claude: qué se ve en la pantalla de inicio. Dentro de Claude, el ícono y el título los pone quien actualiza la app, no la app.
+VIEWS.icons = () => ({ title: 'Ícono y nombre', body: [h('p', { class: 'muted' }, 'Se ven en la pantalla de inicio y antes de escribir el PIN.'),
+  h('div', { class: 'iconos' }, ICONOS.map(([k, n]) => h('button', { type: 'button', class: 'ico' + (k === ICONO ? ' on' : ''), 'aria-label': k === ICONO ? `${n}, en uso` : n, onclick: () => iconSheet(k, n) }, h('img', { src: `icons/${k || 'icon'}-192.png`, alt: '' }), h('span', null, n), h('small', null, k === ICONO ? 'En uso' : '')))),
+  h('p', { class: 'muted small' }, 'Cambia solo lo que se ve por fuera. Lo que protege tus datos es el PIN.')] });
+const iconLink = k => new URL(k ? `${k}.html` : './', location.href.split(/[?#]/)[0]).href;
+function iconSheet(k, n) {
+  if (k === ICONO) return toast('Ya usas este ícono'); const nav = ANDROID ? 'Chrome' : 'Safari';
+  const steps = ANDROID ? ['Crea un respaldo cifrado, por seguridad.', 'Copia el enlace y ábrelo en Chrome.', 'Toca ⋮, "Agregar a pantalla principal" e "Instalar".', 'Abre la app nueva y comprueba que estén tus movimientos.', 'Quita la app anterior.']
+    : ['Crea un respaldo cifrado. La app nueva empieza vacía.', 'Copia el enlace y ábrelo en Safari.', 'Toca Compartir y "Agregar a pantalla de inicio". Ahí puedes cambiar el nombre.', 'Abre la app nueva, crea tu PIN y restaura el respaldo en Más → Respaldo.', 'Comprueba que estén tus movimientos y recién entonces borra la app anterior: al borrarla se pierden sus datos.'];
+  const ov = sheet(n, [h('img', { class: 'logo-i', src: `icons/${k || 'icon'}-192.png`, alt: '' }), h('ol', { class: 'pasos' }, steps.map(t => h('li', null, t)))], { full: true, foot: [btn('Copiar enlace', () => copyText(iconLink(k), `Enlace copiado. Ábrelo en ${nav}.`), 'primary block'), btn('Ir a Respaldo', () => { ov.close(); go('backup'); }, 'link block')] });
+}
 VIEWS.rate = () => ({ title: 'Tipo de cambio', body: [rateCard()] });
 
 // ================= Cuentas =================
@@ -1777,7 +1790,7 @@ VIEWS.backup = (p) => {
     catch (e) { err.textContent = 'Error: ' + e.message; make.disabled = false; make.textContent = 'Crear respaldo cifrado'; }
   }, 'primary block');
   // El archivo se entrega con un toque aparte: iOS solo abre el menú Compartir justo después de tocar un botón.
-  const ready = p._backup ? btn('Guardar archivo de respaldo', async () => { if (await downloadFile(`mis-gastos-respaldo-${today()}.json`, p._backup, 'application/json')) { delete p._backup; mark('Respaldo guardado'); } }, 'primary block') : null;
+  const ready = p._backup ? btn('Guardar archivo de respaldo', async () => { if (await downloadFile(`respaldo-${today()}.json`, p._backup, 'application/json')) { delete p._backup; mark('Respaldo guardado'); } }, 'primary block') : null;
   const last = st.settings.lastBackupAt;
   return { title: 'Respaldo', body: [
     card(h('h2', null, 'Respaldo cifrado'),
@@ -1787,8 +1800,8 @@ VIEWS.backup = (p) => {
     fold('Restaurar', h('p', { class: 'muted small' }, 'Abre un respaldo cifrado o un archivo de "Exportar todo (JSON)". Reemplaza todo lo que hay en esta app.'),
       btn(CLOUD ? 'Restaurar un respaldo' : 'Elegir archivo de respaldo', () => go('restore'), 'block')),
     fold('Exportar sin cifrar', h('p', { class: 'muted small' }, 'Para Excel, otra app u otra IA. Cualquiera que tenga estos archivos puede leer tus movimientos: bórralos cuando termines.'),
-      btn('Exportar todo (JSON)', async () => { if (await downloadFile(`mis-gastos-${today()}.json`, exportJson(st), 'application/json') && CLOUD) mark('Exportado'); }, 'block'),
-      btn('Exportar movimientos (CSV)', () => downloadFile(`mis-gastos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block')),
+      btn('Exportar todo (JSON)', async () => { if (await downloadFile(`datos-${today()}.json`, exportJson(st), 'application/json') && CLOUD) mark('Exportado'); }, 'block'),
+      btn('Exportar movimientos (CSV)', () => downloadFile(`datos-${today()}.csv`, exportCsv(st), 'text/csv'), 'block')),
     fold('Recordatorio', field('Avisarme cada', select([[7, '7 días'], [14, '14 días'], [30, '30 días']], st.settings.backupEveryDays || 7, v => { st.settings.backupEveryDays = +v; commit('Guardado'); })))] };
 };
 // Solo al crear: los respaldos de antes se abren con la contraseña que tengan, aunque sea más corta

@@ -16,6 +16,7 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 - Montos en céntimos enteros. Una transferencia o el pago de una tarjeta nunca es gasto.
 - Nada de scripts, fuentes ni conexiones de terceros. No tocar `js/crypto.js` sin probar que un respaldo viejo se abra.
 - Al publicar: subir `APP_VERSION` (js/app.js) y `VERSION` (sw.js) juntas; un archivo nuevo se agrega a `FILES` en `sw.js`.
+- Íconos neutros: cada uno es una página (`marea.html`…) que `tools/iconos.py` genera desde `index.html` y `manifest.webmanifest`. Si cambia uno de los dos, correrlo. El nombre que se ve antes del PIN sale de `NOMBRE`, nunca escrito a mano. En la copia para Claude, el ícono va como segundo argumento de `build-artifact.py`.
 - La rama `main` se publica sola en GitHub Pages: lo que se sube llega al teléfono de su dueño.
 
 ## Una pantalla, un propósito

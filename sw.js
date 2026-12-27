@@ -3,7 +3,13 @@
 const VERSION = 'mis-gastos-v2.10.0';
 const FILES = ['./', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/util.js', './js/db.js', './js/crypto.js', './js/model.js', './js/feriados.js', './js/io.js', './js/charts.js', './js/demo.js', './js/glyphs.js', './js/cloud.js', './fonts/plus-jakarta-sans.woff2',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  // Íconos neutros (tools/iconos.py)
+  './marea.html', './marea.webmanifest', './icons/marea-180.png', './icons/marea-192.png', './icons/marea-512.png',
+  './cumbre.html', './cumbre.webmanifest', './icons/cumbre-180.png', './icons/cumbre-192.png', './icons/cumbre-512.png',
+  './maceta.html', './maceta.webmanifest', './icons/maceta-180.png', './icons/maceta-192.png', './icons/maceta-512.png',
+  './cometa.html', './cometa.webmanifest', './icons/cometa-180.png', './icons/cometa-192.png', './icons/cometa-512.png',
+  './faro.html', './faro.webmanifest', './icons/faro-180.png', './icons/faro-192.png', './icons/faro-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));

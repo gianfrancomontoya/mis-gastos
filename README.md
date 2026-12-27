@@ -40,6 +40,8 @@ Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web
 **iPhone:** abrir la dirección en **Safari** → Compartir → **Agregar a pantalla de inicio**, abrirla desde el ícono y crear el PIN.
 (Los datos de Safari y los de la app del ícono son independientes en iOS.)
 
+**Ícono discreto:** en Más → Ajustes → Ícono y nombre hay cinco íconos que no hablan de dinero, cada uno con su enlace. En iPhone el ícono de una app ya agregada no cambia: primero un respaldo cifrado, luego agregar la nueva, restaurar, comprobar, y al final borrar la anterior. Es solo apariencia: lo que protege los datos es el PIN.
+
 **Android:** abrir la dirección en **Chrome** → **Instalar** (o ⋮ → Agregar a pantalla principal), abrirla desde el ícono y crear el PIN.
 
 Cada persona usa su propia copia: los datos quedan cifrados solo en su teléfono y nadie más los ve, tampoco quien publicó la app.

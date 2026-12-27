@@ -13,6 +13,6 @@ await a.hasta(() => a.boton('Más'), 'Inicio'); await a.toca('Más'); await a.to
 await a.toca('Exportar todo (JSON)', 80); await a.toca('Exportar movimientos (CSV)', 80);
 await a.escribe('Contraseña del respaldo', 'frase de prueba larga'); await a.escribe('Repítela', 'frase de prueba larga'); await a.toca('Crear respaldo cifrado');
 await a.hasta(() => a.boton('Guardar archivo de respaldo'), 'respaldo listo'); await a.toca('Guardar archivo de respaldo', 80);
-for (const f of a.archivos) fs.writeFileSync(path.join(dir, f.nombre.startsWith('mis-gastos-respaldo') ? 'cifrado.json' : f.nombre.endsWith('.csv') ? 'movimientos.csv' : 'abierto.json'), f.datos);
+for (const f of a.archivos) fs.writeFileSync(path.join(dir, f.nombre.startsWith('respaldo-') ? 'cifrado.json' : f.nombre.endsWith('.csv') ? 'movimientos.csv' : 'abierto.json'), f.datos);
 fs.writeFileSync(path.join(dir, 'exportar.log.json'), JSON.stringify({ red: a.red, errores: a.errores, archivos: a.archivos.map(f => f.nombre) }));
 process.exit(0);

@@ -1,5 +1,6 @@
 # Arma la copia de la app para publicarla como artifact de Claude (sin CSP propia, sin service worker,
-# con tema claro/oscuro del visor). Uso: python3 tools/build-artifact.py <carpeta-de-salida>
+# con tema claro/oscuro del visor). Uso: python3 tools/build-artifact.py <carpeta-de-salida> [ícono]
+# El ícono es uno de tools/iconos.py (marea, cumbre…): cambia el nombre y el dibujo que se ven antes del PIN. El título y el ícono en la lista de Claude se ponen al publicar.
 import re, shutil, pathlib, sys
 src = pathlib.Path(__file__).resolve().parent.parent; out = pathlib.Path(sys.argv[1])
 if out.exists() and any(out.iterdir()):
@@ -8,7 +9,8 @@ if out.exists() and any(out.iterdir()):
     shutil.rmtree(out)
 out.mkdir(parents=True)
 for d in ['js', 'fonts']: shutil.copytree(src / d, out / d)
-(out / 'icons').mkdir(); shutil.copy(src / 'icons/icon-192.png', out / 'icons/icon-192.png')
+ico = sys.argv[2] if len(sys.argv) > 2 else ''; dibujo = f'icons/{ico or "icon"}-192.png'
+(out / 'icons').mkdir(); shutil.copy(src / dibujo, out / dibujo)
 (out / 'css').mkdir()
 css = (src / 'css/app.css').read_text()
 def block_end(s, i):
@@ -36,11 +38,12 @@ while True:
     i = e + 1
 css2 = ''.join(res) + '\n:root[data-theme=light] { color-scheme: light; }\n:root[data-theme=dark] { color-scheme: dark; }\n'
 (out / 'css/app.css').write_text(css2)
-html = (src / 'index.html').read_text()
+html = (src / f'{ico or "index"}.html').read_text()
 html = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>\n', '', html)
 html = re.sub(r'<meta name="(apple-mobile-web-app-[a-z-]+|mobile-web-app-capable|theme-color)"[^>]*>\n', '', html)
 html = re.sub(r'<link rel="(manifest|apple-touch-icon)"[^>]*>\n', '', html)
 html = html.replace('<title>Mis Gastos</title>', '<title>Mis Gastos</title>\n<meta name="claude:search" content="Mis Gastos es una app personal de control de gastos en soles y dólares, con un diseño cálido de arena y turquesa. Registras gastos, ingresos, cuentas, tarjetas, cuotas, deudas con amigos y metas de ahorro, y le pides a Claude que registre o analice tus movimientos. Parecida a Monefy o a una libreta de gastos.">')
 html = html.replace('<!doctype html>', '<!DOCTYPE html>')
+if ico: html = re.sub(r'(<title>[^<]*</title>)', r'\1\n<meta name="claude:search" content="App personal con PIN. Guarda los registros de su dueño y los muestra en listas y gráficos.">', html, count=1)
 (out / 'index.html').write_text(html)
 print('built', sum(1 for _ in out.rglob('*') if _.is_file()), 'files')
