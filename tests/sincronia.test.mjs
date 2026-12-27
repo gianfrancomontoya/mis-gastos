@@ -96,3 +96,8 @@ test('un cambio remoto actualiza el mismo objeto: un formulario abierto no se qu
   abierto.amount = 777; await c.push(); assert.equal(items().a.amount, 777);
 });
 test('borrar todo no deja nada ni lo vuelve a escribir', async () => { const { db, c } = await abre(); await c.wipe(); await c.push(); assert.deepEqual(db.volcado(), {}); });
+test('topes: la app cambia un mes y el chat otro, y quedan los dos', async () => {
+  const { db, c, st, cfg } = await abre(); st.budgets.k1 = { from: { '2027-01': 5000 }, only: {} }; await c.push(); db.mudo = true; db.chat(B, { budgets: { k1: { from: { '2027-03': 7000 } } } });
+  st.budgets.k1.only['2027-02'] = 9000; await c.push(); assert.deepEqual(cfg().budgets.k1, { from: { '2027-01': 5000, '2027-03': 7000 }, only: { '2027-02': 9000 } }); db.mudo = false; db.avisa(B, 'modified'); assert.deepEqual(st.budgets.k1, cfg().budgets.k1);
+  delete st.budgets.k1.only['2027-02']; db.chat(B, { budgets: { k1: { from: { '2027-05': 1 } } } }); await c.push(); assert.deepEqual(cfg().budgets.k1, { from: { '2027-01': 5000, '2027-03': 7000, '2027-05': 1 }, only: {} });
+});

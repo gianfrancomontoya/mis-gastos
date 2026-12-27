@@ -32,7 +32,7 @@ export async function estadoCompleto() {
 export async function resumen(st) {
   const m = await mod('model.js'); const meses = [...new Set(st.txns.map(t => t.date.slice(0, 7)))].sort();
   return { saldos: m.accountBalances(st), meses: meses.map(k => [k, m.monthTotals(st, k)]), personas: m.peopleBalances(st).map(p => [p.person, p.owedToMe, p.iOwe]), libreta: m.peopleList(st, { all: true }),
-    presupuestos: m.budgetStatus(st, meses.at(-1)).map(b => [b.cat.name, b.limit, b.spent]), tarjetas: st.accounts.filter(a => a.kind === 'credit').map(a => m.creditInfo(st, a)),
+    presupuestos: meses.map(k => m.budgetStatus(st, k).map(b => [b.cat.name, b.limit, b.spent])), tarjetas: st.accounts.filter(a => a.kind === 'credit').map(a => m.creditInfo(st, a)),
     compromisos: m.commitments(st), metas: st.goals.map(g => m.goalInfo(st, g)), inversiones: st.accounts.filter(a => a.kind === 'invest').map(m.investInfo) };
 }
 // Reparte un estado en documentos, como lo guarda la app dentro de Claude (ver DATOS.md)

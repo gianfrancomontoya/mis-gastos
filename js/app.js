@@ -1,7 +1,7 @@
 import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, shortDate, norm, debounce, daysInMonth, uid, validIso, addDays, parsePhone, showPhone } from './util.js';
 import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
-import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, compareMonth, budgetStatus, debtOpen, peopleBalances, peopleList, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, parseRoute, places, isRide, planAccount,
+import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, compareMonth, budgetStatus, limitIn, setLimit, nextLimit, firstLimit, joinLimits, debtOpen, peopleBalances, peopleList, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, parseRoute, places, isRide, planAccount,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts,
   planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, commitments, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, problemIn, looksLikeNumber } from './model.js';
 import { parseMonefy, planImport, includeMaybe, applyImport, parsePaste, applyPaste, exportCsv, exportJson, readExport, parseSplitwise } from './io.js';
@@ -9,7 +9,7 @@ import { evolution } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; fuera de Claude (PWA), cifrados en el teléfono.
@@ -127,6 +127,7 @@ const card = (...c) => h('section', { class: 'card' }, ...c);
 const fold = (title, ...c) => h('details', { class: 'card fold' }, h('summary', null, h('span', null, title), glyph('chevron-right', 2.2)), h('div', { class: 'fold-b' }, ...c));
 const headBtn = (ic, label, onclick, on = false) => h('button', { type: 'button', class: 'btn icon-btn' + (on ? ' on' : ''), 'aria-label': label, onclick }, icon(ic, 2.2));
 const cap = t => t.replace(/^./, c => c.toUpperCase());
+const monthWord = mk => monthTitle(mk).toLowerCase().replace(/ (\d{4})$/, (x, y) => (mk < shiftMonth(monthKey(today()), 6) && mk > shiftMonth(monthKey(today()), -6) ? '' : ` de ${y}`)); // "enero", con el año solo si hay duda
 const monthTitle = mk => cap(monthName(mk).replace(' ' + today().slice(0, 4), '')); // el año solo si no es el actual
 const monthHead = (name, mk) => { const [m, y] = monthTitle(mk).split(' '); return { title: m, kicker: y ? `${name} · ${y}` : name }; };
 const curSym = cur => (cur === 'USD' ? 'US$' : 'S/');
@@ -504,12 +505,17 @@ function dayList(list, more = () => { ui.txLimit += 300; render(); }) {
     list.length > ui.txLimit ? btn(`Ver más (${list.length - ui.txLimit})`, more, 'block') : null];
 }
 
-function budgetBar(b) {
-  const bar = h('div', { class: 'bar ' + b.level }, colorize(h('div', { class: 'fill' }), 'var(--accent)'));
+// `mk`: el mes que se mira. Un mes que no llega solo dice su tope; uno que pasó, cómo terminó.
+function budgetBar(b, mk = monthKey(today())) {
+  const cur = monthKey(today()), left = mk < cur ? 'Te sobraron' : 'Te quedan', nx = mk >= cur && nextLimit(st, b.cat.id, mk);
+  const next = nx ? h('small', { class: 'muted' }, `${nx.once ? 'Solo en' : 'Desde'} ${monthWord(nx.mk)}: ${nx.limit ? money(nx.limit) : 'sin tope'}`) : null;
+  const head = (n, cls) => h('div', { class: 'budget-h' }, h('span', { class: 'lbl-i' }, tile(catGlyph(b.cat), b.cat.color, 'sm'), b.cat.name), h('span', { class: cls }, money(n)));
+  if (mk > cur) return h('div', { class: 'budget' }, head(b.limit), next);
+  const bar = h('div', { class: 'bar ' + (mk < cur && b.level === 'warn' ? 'ok' : b.level) }, colorize(h('div', { class: 'fill' }), 'var(--accent)'));
   bar.firstChild.style.width = Math.min(100, Math.round(b.pct * 100)) + '%';
-  return h('div', { class: 'budget' },
-    h('div', { class: 'budget-h' }, h('span', { class: 'lbl-i' }, tile(catGlyph(b.cat), b.cat.color, 'sm'), b.cat.name), h('span', { class: b.level === 'over' ? 'neg' : '' }, money(b.spent))), bar,
-    b.level === 'over' ? h('small', { class: 'neg' }, `Te pasaste por ${money(b.spent - b.limit)} de tu tope de ${money(b.limit)}`) : b.level === 'full' ? h('small', { class: 'warn-t' }, `Llegaste a tu tope de ${money(b.limit)}`) : b.level === 'warn' ? h('small', { class: 'warn-t' }, `Te quedan ${money(b.limit - b.spent)} de ${money(b.limit)}`) : h('small', { class: 'muted' }, `Te quedan ${money(b.limit - b.spent)} de ${money(b.limit)}`));
+  return h('div', { class: 'budget' }, head(b.spent, b.level === 'over' ? 'neg' : ''), bar,
+    b.level === 'over' ? h('small', { class: 'neg' }, `Te pasaste por ${money(b.spent - b.limit)} de tu tope de ${money(b.limit)}`) : b.level === 'full' ? h('small', { class: 'warn-t' }, `Llegaste a tu tope de ${money(b.limit)}`)
+      : h('small', { class: b.level === 'warn' && mk === cur ? 'warn-t' : 'muted' }, `${left} ${money(b.limit - b.spent)} de ${money(b.limit)}`), next);
 }
 
 // ================= Buscar =================
@@ -813,7 +819,7 @@ VIEWS.reports = () => {
     !c.same && why ? h('small', null, `Sobre todo por ${why.name}: ${soles(c.why.diff)} ${c.diff > 0 ? 'más' : 'menos'}.`) : null);
   const days = running ? Number(today().slice(8)) : daysInMonth(mk);
   const slices = Object.entries(mt.byCat).map(([id, v]) => ({ id, v, c: byId(st.categories, id) })).sort((a, b) => b.v - a.v);
-  const over = new Set(running ? budgetStatus(st, mk).filter(b => b.level === 'over').map(b => b.cat.id) : []); const MAX = 5; const all = ui.allCats || slices.length <= MAX + 1;
+  const over = new Set(budgetStatus(st, mk).filter(b => b.level === 'over').map(b => b.cat.id)); const MAX = 5; const all = ui.allCats || slices.length <= MAX + 1;
   return { ...head, body: [
     card(h('div', { class: 'gastado' }, h('small', null, 'Gastaste'), h('strong', { class: 'num' }, money(mt.exp))), verdict, evolution(months, mk, show, avg),
       avg ? h('div', { class: 'evo-l' }, h('i'), `Tu promedio: ${money(avg, { short: true })} al mes`) : null,
@@ -1332,19 +1338,32 @@ VIEWS.goal = (p) => {
 
 // ================= Presupuestos =================
 // Propósito: saber si voy dentro de mis topes. Solo aparecen las categorías que tienen uno.
-VIEWS.budgets = () => {
-  const mk = monthKey(today()); const status = budgetStatus(st, mk);
-  const avg = id => Math.round([1, 2, 3].reduce((s, i) => s + (monthTotals(st, shiftMonth(mk, -i)).byCat[id] || 0), 0) / 3);
-  const set = async id => {
-    const c = byId(st.categories, id), old = st.budgets[id], a = avg(id);
-    const v = await textBox(`Tope mensual para ${c.name}.${a ? ` Sueles gastar ${money(a)} al mes.` : ''}${old ? ' Déjalo vacío para no tener tope.' : ''}`, old ? centsToInput(old) : ''); if (v === null) return;
-    const n = v.trim() ? parseAmount(v) : 0; if (n === null || n < 0) return toast('Monto inválido', 'bad');
-    if (n) st.budgets[id] = n; else delete st.budgets[id]; commit(n ? 'Tope guardado' : 'Sin tope');
-  };
-  const add = () => catSheet('expense', '', set, '¿A qué le pones tope?');
-  return { title: 'Presupuestos', action: headBtn('plus', 'Agregar', add), body: [
-    status.length ? card(status.map(b => h('button', { type: 'button', class: 'rowbtn col', onclick: () => set(b.cat.id) }, budgetBar(b)))) : [empty('Sin topes todavía', 'Elige una categoría y cuánto quieres gastar al mes. Te aviso si te pasas.'), btn('Poner un tope', add, 'primary block')]] };
+// Cada mes tiene el suyo: se ve uno a la vez, y al cambiarlo se elige si es desde ese mes o solo ese mes.
+VIEWS.budgets = (p) => {
+  const cur = monthKey(today()), mk = p.mk ||= cur, status = budgetStatus(st, mk), first = firstLimit(st), mes = monthWord(mk);
+  const move = to => { p.mk = to; render(); };
+  const add = () => catSheet('expense', '', id => limitSheet(id, mk), '¿A qué le pones tope?');
+  const nav = first ? h('div', { class: 'mes' }, h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Mes anterior', disabled: mk <= (first < cur ? first : cur), onclick: () => move(shiftMonth(mk, -1)) }, icon('back', 2.2)),
+    h('h2', null, monthTitle(mk)), h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': 'Mes siguiente', disabled: mk >= shiftMonth(cur, 12), onclick: () => move(shiftMonth(mk, 1)) }, icon('chev', 2.2))) : null;
+  const rows = mk > cur ? status.sort((a, b) => a.cat.name.localeCompare(b.cat.name, 'es')) : status;
+  return { title: 'Presupuestos', action: mk < cur ? null : headBtn('plus', 'Agregar', add), body: [nav,
+    rows.length ? card(rows.map(b => (mk < cur ? h('div', { class: 'rowbtn col fijo' }, budgetBar(b, mk)) : h('button', { type: 'button', class: 'rowbtn col', onclick: () => limitSheet(b.cat.id, mk) }, budgetBar(b, mk)))))
+      : !first ? [empty('Sin topes todavía', 'Elige una categoría y cuánto quieres gastar al mes. Te aviso si te pasas.'), btn('Poner un tope', add, 'primary block')]
+        : [empty(`Sin topes en ${mes}`, first > mk ? `Empiezan en ${monthWord(first)}.` : 'Ninguna categoría tiene tope este mes.'), first > mk ? btn(`Ver ${monthWord(first)}`, () => move(first), 'primary block') : null]] };
 };
+function limitSheet(id, mk) {
+  const c = byId(st.categories, id), mes = monthWord(mk), old = limitIn(st, id, mk); let once = st.budgets[id]?.only?.[mk] !== undefined;
+  const avg = Math.round([1, 2, 3].reduce((s, i) => s + (monthTotals(st, shiftMonth(monthKey(today()), -i)).byCat[id] || 0), 0) / 3);
+  const inp = h('input', { type: 'text', inputmode: 'decimal', value: old ? centsToInput(old) : '', placeholder: '0.00', 'aria-label': `Tope de ${c.name}`, oninput: () => draw() });
+  const seg = h('div', { class: 'seg' }), says = h('p', { class: 'muted small' }), err = h('p', { class: 'err' });
+  // Qué pasará después, dicho antes de guardar
+  const draw = () => { err.textContent = ''; seg.replaceChildren(...[[false, `Desde ${mes}`], [true, `Solo ${mes}`]].map(([k, l]) => h('button', { type: 'button', class: once === k ? 'on' : '', 'aria-pressed': String(once === k), onclick: () => { once = k; draw(); } }, l)));
+    const sim = { budgets: { ...st.budgets } }; setLimit(sim, id, mk, parseAmount(inp.value) || 0, once); const nx = nextLimit(sim, id, mk); const what = nx && (nx.limit ? money(nx.limit) : 'no tener tope');
+    says.textContent = nx ? (once ? `En ${monthWord(nx.mk)} vuelve a ${what}.` : `En ${monthWord(nx.mk)} ya está previsto que pase a ${what}.`) : once ? '' : 'Queda así hasta que lo cambies.'; };
+  const put = n => { setLimit(st, id, mk, n, once); ov.close(); commit(n ? `Tope guardado ${once ? 'solo para' : 'desde'} ${mes}` : `Sin tope ${once ? 'solo en' : 'desde'} ${mes}`); };
+  draw(); const ov = sheet(`Tope de ${c.name}`, [inp, avg ? h('p', { class: 'muted small' }, `Sueles gastar ${money(avg)} al mes.`) : null, seg, says, err,
+    btn('Guardar', () => { const n = parseAmount(inp.value); if (!n || n <= 0) return (err.textContent = 'Escribe un monto válido.'); put(n); }, 'primary block'), old ? btn('Quitar tope', () => put(0), 'link block') : null]);
+}
 
 // ================= Gastos fijos =================
 VIEWS.recurring = () => {
@@ -1421,7 +1440,7 @@ VIEWS.categoryEdit = (p) => {
         for (const r of st.recurring) if (r.categoryId === c.id) r.categoryId = to.id;
         for (const d of st.debts) if (d.categoryId === c.id) d.categoryId = to.id;
         for (const pl of st.plans) if (pl.categoryId === c.id) pl.categoryId = to.id;
-        if (st.budgets[c.id]) { st.budgets[to.id] = (st.budgets[to.id] || 0) + st.budgets[c.id]; delete st.budgets[c.id]; }
+        joinLimits(st, c.id, to.id);
         st.categories = st.categories.filter(x => x !== c);
         ui.stack.pop(); commit(`Unida con ${to.name}`);
       }, 'block')) : null,
@@ -1536,6 +1555,7 @@ function financeSummary(mk = monthKey(today())) {
   const now = list(mk); if (now.length) L.push(`Gastos de ${monthName(mk)}, de mayor a menor${now.length > 120 ? ' (los 120 mayores)' : ''}: ` + now.slice(0, 120).map(({ t, v }) => `${t.date.slice(8)} ${(t.note || '').slice(0, 40) || catOf(t)?.name || ''} [${catOf(t)?.name || '-'}] ${money(v)}`).join('; '));
   const prev = list(c.prev); if (prev.length) L.push(`Mayores gastos de ${monthName(c.prev)}: ` + prev.slice(0, 25).map(({ t, v }) => `${(t.note || '').slice(0, 40) || catOf(t)?.name || ''} ${money(v)}`).join('; '));
   const b = budgetStatus(st, cur); if (b.length) L.push('Topes de este mes: ' + b.map(x => `${x.cat.name} ${money(x.spent)} de ${money(x.limit)}`).join('; '));
+  const nx = Object.keys(st.budgets).map(id => ({ c: byId(st.categories, id), n: nextLimit(st, id, cur) })).filter(x => x.c && x.n); if (nx.length) L.push('Topes que cambian: ' + nx.map(({ c, n }) => `${c.name} ${n.once ? 'solo en' : 'desde'} ${monthName(n.mk)}, ${n.limit ? money(n.limit) : 'sin tope'}`).join('; '));
   const pp = peopleBalances(st); if (pp.length) L.push('Deudas con personas: ' + pp.map(x => `${x.person}: ${x.owedToMe ? 'me debe ' + money(x.owedToMe) : ''}${x.iOwe ? ' le debo ' + money(x.iOwe) : ''}`).join('; '));
   const g = (st.goals || []).map(x => ({ x, ...goalInfo(st, x) })); if (g.length) L.push('Metas: ' + g.map(o => `${o.x.name}: ${money(o.saved)} de ${money(o.x.target)}`).join('; '));
   const fx = st.recurring.filter(r => !r.paused); if (fx.length) L.push('Gastos fijos de cada mes: ' + fx.map(r => `${r.name} ${m$(r.amount, r.accountId)}`).join('; '));

@@ -148,7 +148,7 @@ test('el formulario corto sigue sirviendo para transferir entre monedas y para d
 
 test('los topes se ponen, cambian y quitan sin ver todas las categorías', async () => {
   const a = await demo(); const doc = a.w.document; await a.toca('Más'); await a.toca('Presupuestos'); const n = doc.querySelectorAll('.budget').length; const pon = async v => { const i = doc.querySelector('.modal input[type=text]'); i.value = v; await a.toca('Guardar', 250); };
-  doc.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.toca('Salud', 250); await pon('50'); assert.equal(doc.querySelectorAll('.budget').length, n + 1); await a.toca(/^Salud/); await pon(''); assert.equal(doc.querySelectorAll('.budget').length, n);
+  doc.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.toca('Salud', 250); await pon('50'); assert.equal(doc.querySelectorAll('.budget').length, n + 1); await a.toca(/^Salud/); await a.toca('Quitar tope', 250); assert.equal(doc.querySelectorAll('.budget').length, n);
 });
 
 test('tocar una cuenta la muestra; editarla o ver sus movimientos queda a un toque', async () => {
@@ -291,4 +291,28 @@ test('entre tus cuentas: pagar la tarjeta es un toque', async () => { const a = 
 
 test('Divisiones reúne a toda tu gente, y anotar una deuda vuelve sola', async () => {
   const a = await demo(); const doc = a.w.document; await a.toca('Divisiones'); assert.match(a.pantalla(), /Sin deudasRRosaSin celular/); doc.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.toca('Una deuda'); await a.toca('Elige a la persona'); await a.toca('RRosa'); await a.escribe('0.00', '12'); await a.toca('Guardar'); assert.equal(doc.querySelector('h1').textContent, 'Divisiones'); assert.match(a.pantalla(), /Rosa te debe S\/ 12\.00/); assert.deepEqual(a.errores, []);
+});
+
+// ---------- Topes que cambian con el tiempo ----------
+const enPresupuestos = async (st, claude) => { const a = await entra(st, claude); await a.toca('Más'); await a.toca('Presupuestos'); return a; };
+const pulsa = async (a, l) => { a.w.document.querySelector(`[aria-label="${l}"]`).click(); await espera(5); };
+const mas = n => { const d = new Date(`${mes}-15T12:00`); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7); };
+const nombre = k => new Date(`${k}-15T12:00`).toLocaleDateString('es-PE', { month: 'long' }).toLowerCase();
+
+test('un tope para el próximo mes se deja listo sin tocar el de este', async () => {
+  const st = await estadoCompleto(); const c = st.categories.find(x => x.name === 'Comida').id; st.budgets = { [c]: { from: { [mes]: 50000 }, only: {} } }; const a = await enPresupuestos(st); const doc = a.w.document; const guardado = () => a.db.volcado()[B].budgets[c]; assert.equal(doc.querySelectorAll('.budget').length, 1);
+  await pulsa(a, 'Mes siguiente'); assert.equal(doc.querySelector('.mes h2').textContent.split(' ')[0].toLowerCase(), nombre(mas(1))); assert.equal(doc.querySelector('.budget .bar'), null, 'un mes que no llega no tiene avance'); await a.toca(/^Comida/); const i = doc.querySelector('.modal input'); assert.equal(i.value, '500.00'); i.value = '800'; i.dispatchEvent(new a.w.Event('input')); await a.toca(`Solo ${nombre(mas(1))}`); assert.match(doc.querySelector('.modal').textContent, new RegExp(`En ${nombre(mas(2))}.* vuelve a S/ 500\\.00`)); await a.toca('Guardar', 260);
+  assert.deepEqual(guardado(), { from: { [mes]: 50000 }, only: { [mas(1)]: 80000 } }); await pulsa(a, 'Mes anterior'); assert.match(a.pantalla(), new RegExp(`Solo en ${nombre(mas(1))}.*: S/ 800\\.00`));
+  await a.toca(/^Comida/); await a.toca('Quitar tope', 260); assert.deepEqual(guardado(), { from: {}, only: { [mas(1)]: 80000 } }); assert.match(a.pantalla(), /Empiezan en/); await a.toca(`Ver ${nombre(mas(1))}`); assert.equal(doc.querySelectorAll('.budget').length, 1); assert.deepEqual(a.errores, []);
+});
+
+test('los meses pasados muestran su tope y no se editan; sin tope no hay excesos en ningún lado', async () => {
+  const st = await estadoCompleto(); const c = st.categories.find(x => x.name === 'Comida').id; st.recurring = []; st.plans = []; st.budgets = { [c]: { from: { [mas(-1)]: 100, [mes]: 0 }, only: {} } }; const mov = k => ({ id: 'g' + k, type: 'expense', amount: 5000, date: `${k}-01`, accountId: st.accounts[0].id, categoryId: c, note: 'Mercado', createdAt: '2026' }); st.txns.push(mov(mes), mov(mas(-1)));
+  const a = await enPresupuestos(st); const doc = a.w.document; assert.equal(doc.querySelectorAll('.budget').length, 0); await pulsa(a, 'Mes anterior'); assert.match(a.pantalla(), /Te pasaste por .* de tu tope de S\/ 1\.00/); assert.equal(doc.querySelector('main button.rowbtn'), null); assert.equal(doc.querySelector('[aria-label="Agregar"]'), null); assert.ok(doc.querySelector('[aria-label="Mes anterior"]').disabled);
+  doc.querySelector('.back').click(); await a.toca('Reportes'); assert.doesNotMatch(a.pantalla(), /Pasaste tu tope/); await pulsa(a, 'Mes anterior'); assert.match(a.pantalla(), /Pasaste tu tope/); await a.toca('Inicio'); await avisos(a); assert.doesNotMatch(a.pantalla(), /Pasaste su tope/); assert.deepEqual(a.errores, []);
+});
+
+test('un tope anterior a la 2.7 se ve igual, y abrir la app no escribe nada', async () => {
+  const st = await estadoCompleto(); const c = st.categories.find(x => x.name === 'Comida').id; st.budgets = { [c]: 50000 }; let pedido; const a = await enPresupuestos(st, async t => { pedido = t; return { text: 'ok' }; }); assert.match(a.pantalla(), /de S\/ 500\.00|tope de S\/ 500\.00/); assert.equal(a.db.volcado()[B].budgets[c], 50000);
+  await a.toca(/^Comida/); await a.toca(`Desde ${nombre(mes)}`); const i = a.w.document.querySelector('.modal input'); i.value = '600'; await a.toca('Guardar', 260); assert.deepEqual(a.db.volcado()[B].budgets[c], { from: { [mes]: 60000 }, only: {} }); await a.toca('Reportes'); await a.toca('¿Dónde puedo recortar?', 40); assert.match(pedido[0].content, /Topes de este mes: Comida .* de S\/ 600\.00/); assert.deepEqual(a.errores, []);
 });

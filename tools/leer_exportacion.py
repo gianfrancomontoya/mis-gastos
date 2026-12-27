@@ -36,7 +36,11 @@ def main(entrada, salida):
           [[p['name'], p['dir'], p.get('person') or cta.get(p.get('accountId'), ''), p['n'], m(p['per']), len(p.get('paid') or {}), p['firstDate']] for p in d.get('plans', [])])
     tabla('metas', ['nombre', 'objetivo', 'fecha_limite', 'cuenta'], [[g['name'], m(g['target']), g.get('deadline', ''), cta.get(g.get('accountId'), '')] for g in d.get('goals', [])])
     tabla('personas', ['nombre', 'celular'], [[p['name'], p.get('phone', '')] for p in d.get('people', [])])
-    tabla('presupuestos', ['categoria', 'limite_mensual'], [[cat.get(k, k), m(v)] for k, v in d.get('budgets', {}).items()])
+    # Un tope vale desde un mes en adelante, o solo un mes; en archivos de la 2.6 o antes es un número para todos los meses
+    topes = [[cat.get(k, k), vale, mes, m(c)] for k, v in d.get('budgets', {}).items()
+             for vale, mes, c in ([('todos los meses', '', v)] if not isinstance(v, dict) else
+                                  [('desde', x, y) for x, y in sorted((v.get('from') or {}).items())] + [('solo', x, y) for x, y in sorted((v.get('only') or {}).items())])]
+    tabla('presupuestos', ['categoria', 'vale', 'mes', 'limite_mensual'], topes)
     print(f'{len(d["txns"])} movimientos, {len(d["accounts"])} cuentas y {len(d["debts"])} deudas en {out}')
     print(json.dumps([{'id': k, 'saldo': v} for k, v in sal.items()]))
 

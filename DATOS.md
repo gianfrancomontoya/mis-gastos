@@ -33,7 +33,7 @@ accounts[]         cuentas
 categories[]       categorías
 txns[]             movimientos
 debts[]            deudas con personas
-budgets            { <categoryId>: límite mensual en céntimos }
+budgets            { <categoryId>: tope de cada mes }  (ver Tope)
 recurring[]        gastos fijos (solo sugerencias que él confirma)
 dismissedRecurring[]
 plans[]            compras en cuotas (con banco o con personas)
@@ -74,6 +74,19 @@ En una tarjeta, un saldo negativo es deuda.
 | `lend` | Le prestó dinero a alguien | No |
 | `reimburse` | Le devolvieron dinero | No |
 | `repay` | Pagó una deuda suya | No |
+
+### Tope de una categoría (`budgets`)
+```
+{ from: { "<AAAA-MM>": céntimos },    // desde ese mes en adelante, hasta la siguiente marca
+  only: { "<AAAA-MM>": céntimos } }   // solo ese mes; el siguiente vuelve a lo que diga from
+```
+**Tope de un mes M:** `only[M]` si existe; si no, el `from` del último mes que sea M o anterior; si no hay ninguno, ese mes no tiene tope.
+`0` es "sin tope". Ejemplo: `{ "from": { "2027-01": 50000 }, "only": { "2027-02": 80000 } }` es S/ 500 desde enero, salvo febrero, con S/ 800.
+
+Para cambiarlo desde el chat, `merge` solo de la marca nueva, sin tocar las demás:
+`{ "budgets": { "<categoryId>": { "from": { "2027-03": 45000 } } } }`. Los meses anteriores conservan el suyo.
+Si se cambia "desde" un mes que tiene marca en `only`, borrar también esa marca (`{ "__delete__": true }`).
+Hasta la 2.6 cada tope era un número suelto. La app lo sigue leyendo y al guardar lo pasa a este formato; no escribirlo así.
 
 ### Persona
 ```

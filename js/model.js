@@ -36,6 +36,8 @@ export function newState() {
 export function upgrade(st) {
   st.dismissedRecurring ||= []; st.debts ||= []; st.recurring ||= []; st.budgets ||= {}; st.plans ||= []; st.goals ||= [];
   if (!Array.isArray(st.people)) st.people = [];
+  // Hasta la 2.6 un tope era un solo número, sin decir desde cuándo: cuenta desde este mes, para no inventarle un pasado
+  for (const [id, v] of Object.entries(st.budgets)) if (amountOk(v)) { if (v > 0) st.budgets[id] = { from: { [monthKey(today())]: v }, only: {} }; else delete st.budgets[id]; }
   const s = st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, ...(st.settings || {}) };
   const between = (k, lo, hi, def) => { if (!(typeof s[k] === 'number' && s[k] >= lo && s[k] <= hi)) s[k] = def; };
   between('lockMinutes', 1, 60, 5); between('lockOnHideSeconds', 0, 3600, 60); between('backupEveryDays', 1, 90, 7);
@@ -49,6 +51,9 @@ export function upgrade(st) {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const textOrNone = v => v === undefined || v === null || typeof v === 'string';
 const amountOk = v => typeof v === 'number' && Number.isFinite(v);
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const monthsOk = o => o == null || (typeof o === 'object' && !Array.isArray(o) && Object.entries(o).every(([k, v]) => MONTH.test(k) && amountOk(v)));
+const limitOk = v => !!v && typeof v === 'object' && !Array.isArray(v) && monthsOk(v.from) && monthsOk(v.only);
 export function legible(kind, x) {
   if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || !DATE.test(x.date) || !amountOk(x.amount) || !textOrNone(x.note) || !textOrNone(x.createdAt)) return false;
   if (kind === 'debts') return typeof x.person === 'string' && !!x.person.trim() && (x.payments == null || (Array.isArray(x.payments) && x.payments.every(p => p && amountOk(p.amount))));
@@ -71,7 +76,7 @@ export function problemIn(st) {
   if (!list('plans').every(p => named(p) && Number.isInteger(p.n) && p.n >= 1 && p.n <= 600 && amountOk(p.per) && optional(p.lastPer) && DATE.test(p.firstDate))) return 'hay cuotas que no se pueden leer';
   if (!list('goals').every(g => named(g) && amountOk(g.target) && textOrNone(g.deadline) && (g.entries == null || (Array.isArray(g.entries) && g.entries.every(e => e && amountOk(e.amount) && DATE.test(e.date)))))) return 'hay metas que no se pueden leer';
   if (!list('people').every(p => named(p) && textOrNone(p.phone))) return 'hay personas que no se pueden leer';
-  if (Object.values(st.budgets || {}).some(v => !optional(v))) return 'hay presupuestos que no se pueden leer';
+  if (Object.values(st.budgets || {}).some(v => !optional(v) && !limitOk(v))) return 'hay presupuestos que no se pueden leer';
   for (const k of ['txns', 'debts', 'accounts', 'categories', 'people']) if (new Set(list(k).map(x => x.id)).size !== list(k).length) return 'hay registros repetidos';
   return null;
 }
@@ -140,12 +145,47 @@ export function compareMonth(st, mk, ref = today()) {
   return { prev: pm, running, before: b, diff, same: b > 0 && Math.abs(diff) < b * 0.03, why };
 }
 
+// ---------- Topes ----------
+// budgets[categoría] = { from: { "2027-01": céntimos }, only: { "2027-02": céntimos } }
+//   from: desde ese mes en adelante, hasta el siguiente cambio. only: solo ese mes, y después sigue como estaba. 0 = sin tope.
+// Así cada mes conserva el suyo. Un número suelto (formato anterior) vale para todos los meses.
+const pick = (o, k) => (amountOk(o?.[k]) ? Math.max(0, o[k]) : undefined);
+const steps = o => Object.keys(o || {}).filter(k => MONTH.test(k)).sort();
+export function limitIn(st, id, mk) {
+  const v = st.budgets[id]; if (amountOk(v)) return Math.max(0, v); if (!v || typeof v !== 'object') return 0;
+  const once = pick(v.only, mk); return once !== undefined ? once : limitFrom(v, mk);
+}
+const limitFrom = (v, mk) => (amountOk(v) ? v : pick(v?.from, steps(v?.from).filter(k => k <= mk).at(-1)) || 0);
+// Cambia el tope de un mes en adelante (once = false) o solo el de ese mes. Los meses anteriores no se tocan.
+export function setLimit(st, id, mk, amount, once = false) {
+  const v = st.budgets[id]; const b = amountOk(v) ? { from: { '2000-01': v }, only: {} } : { from: { ...v?.from }, only: { ...v?.only } };
+  delete b.only[mk]; if (once) { if (limitFrom(b, mk) !== amount) b.only[mk] = amount; }
+  else { delete b.from[mk]; if (limitFrom(b, mk) !== amount) b.from[mk] = amount; }
+  if (Object.values(b.from).concat(Object.values(b.only)).some(x => x > 0)) st.budgets[id] = b; else delete st.budgets[id];
+}
+// Próximo mes, después de `mk`, en que el tope será otro
+export function nextLimit(st, id, mk) {
+  const v = st.budgets[id]; if (!v || typeof v !== 'object') return null; const now = limitIn(st, id, mk);
+  const marks = [...new Set([...steps(v.from), ...steps(v.only), ...steps(v.only).map(k => shiftMonth(k, 1))])].filter(k => k > mk).sort();
+  const m = marks.find(k => limitIn(st, id, k) !== now); return m ? { mk: m, limit: limitIn(st, id, m), once: pick(v.only, m) !== undefined } : null;
+}
+// Primer mes con algún tope, o null
+export const firstLimit = st => Object.values(st.budgets).flatMap(v => (amountOk(v) ? [] : [...steps(v?.from), ...steps(v?.only)].filter(k => pick(v.from, k) || pick(v.only, k)))).sort()[0] || null;
+// Al unir dos categorías, sus topes se suman mes a mes
+export function joinLimits(st, from, to) {
+  const a = st.budgets[from], b = st.budgets[to]; if (!a) return; delete st.budgets[from]; if (!b) { st.budgets[to] = a; return; }
+  const both = { budgets: { a, b } }, sum = k => limitIn(both, 'a', k) + limitIn(both, 'b', k), out = { from: {}, only: {} };
+  for (const k of new Set(['a', 'b'].flatMap(x => (amountOk(both.budgets[x]) ? ['2000-01'] : steps(both.budgets[x].from))))) out.from[k] = limitFrom(a, k) + limitFrom(b, k);
+  for (const k of new Set([...steps(a.only), ...steps(b.only)])) out.only[k] = sum(k);
+  st.budgets[to] = out;
+}
 // Gastar justo el tope no es pasarse: 'full' es llegar, 'over' es gastar de más.
 export function budgetStatus(st, mk) {
   const { byCat } = monthTotals(st, mk);
   const out = [];
-  for (const [catId, limit] of Object.entries(st.budgets)) {
-    if (!limit) continue; const cat = byId(st.categories, catId); if (!cat || cat.archived) continue;
+  for (const catId of Object.keys(st.budgets)) {
+    const limit = limitIn(st, catId, mk); if (!limit) continue; // ese mes no tenía tope
+    const cat = byId(st.categories, catId); if (!cat || cat.archived) continue;
     const spent = byCat[catId] || 0; const pct = spent / limit;
     out.push({ cat, limit, spent, pct, level: spent > limit ? 'over' : spent === limit ? 'full' : pct >= 0.8 ? 'warn' : 'ok' });
   }

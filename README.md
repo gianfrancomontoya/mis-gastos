@@ -14,7 +14,7 @@ Reemplaza a Monefy.
 
 ## Funciones
 Registro rápido (gasto, ingreso, cuotas, dinero entre cuentas), cuentas con saldo, divisiones y
-préstamos con una lista de personas y su mensaje de WhatsApp, presupuestos mensuales, avisos en un solo lugar, gastos fijos como sugerencias que se
+préstamos con una lista de personas y su mensaje de WhatsApp, topes por categoría que pueden cambiar cada mes, avisos en un solo lugar, gastos fijos como sugerencias que se
 confirman, reportes con la evolución de seis meses y por categoría, búsqueda y filtros, importación desde
 Monefy (CSV, sin duplicar), pegado de movimientos generados por cualquier IA
 (ver `FORMATO-PEGAR.md`), respaldo cifrado, exportación completa en JSON y CSV, bloqueo con PIN y

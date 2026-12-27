@@ -167,7 +167,7 @@ input.pin::placeholder { letter-spacing: normal; font-size: 16px; font-weight: 5
 .card h2 + .sug, .card h2 + p + .sug { border-top: 0; }
 .sug-b { display: flex; gap: 6px; flex: none; }
 .rowbtn { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; width: 100%; cursor: pointer; gap: 10px; }
-.rowbtn.col { flex-direction: column; align-items: stretch; padding: 2px 0; gap: 0; }
+.rowbtn.fijo { cursor: default; } .rowbtn.col { flex-direction: column; align-items: stretch; padding: 2px 0; gap: 0; }
 .right { text-align: right; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ---------- Movimientos ---------- */
@@ -420,7 +420,7 @@ header .icon-btn { position: relative; }
 
 /* El mes: flechas junto al nombre y la lupa al final */
 .hero { margin-bottom: 8px; }
-.mes { display: flex; align-items: center; margin: 0 -6px; } .mes h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.02em; } .mes-sp { flex: 1; } .mes .icon-btn:disabled { opacity: .25; }
+.mes { display: flex; align-items: center; margin: 0 -6px; } .mes h2 { margin: 0; white-space: nowrap; font-size: 19px; font-weight: 800; letter-spacing: -.02em; } .mes-sp { flex: 1; } .mes .icon-btn:disabled { opacity: .25; }
 .gasto { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 2px 4px 20px; cursor: pointer; } .gasto:active { opacity: .7; } .gasto .month-h { display: flex; } .gasto .month-h strong { font-size: 26px; }
 
 /* Lo que te deben, junto al patrimonio pero sin sumarse */

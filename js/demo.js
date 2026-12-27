@@ -22,7 +22,10 @@ export function demoState() {
   // Un tope pasado, uno justo en el límite y uno con espacio
   const mk0 = monthKey(t0), gastado = n => st.txns.filter(t => t.type === 'expense' && t.categoryId === C(n) && monthKey(t.date) === mk0).reduce((a, t) => a + (t.split ? t.split.mine : t.amount), 0);
   addTxn(st, { type: 'expense', amount: 5000, date: t0, accountId: yape.id, categoryId: C('Servicios'), note: 'Recibo de luz', source: 'demo' });
-  st.budgets[C('Restaurante')] = Math.max(1000, gastado('Restaurante') - 2450); st.budgets[C('Servicios')] = gastado('Servicios'); st.budgets[C('Comida')] = Math.round(gastado('Comida') * 1.6) + 10000;
+  // Y los tres casos de un tope que cambia: solo un mes, desde un mes y un mes pasado con el suyo
+  const mes = n => shiftMonth(mk0, n), tope = (n, from, only = {}) => { st.budgets[C(n)] = { from, only }; };
+  tope('Restaurante', { [mes(-2)]: 60000, [mk0]: Math.max(1000, gastado('Restaurante') - 2450) }, { [mes(1)]: 70000 });
+  tope('Servicios', { [mk0]: gastado('Servicios') }); tope('Comida', { [mes(-2)]: 20000, [mk0]: 45000, [mes(1)]: 40000 });
   // Los números 555-01xx no son de nadie: están reservados para ejemplos
   st.people.push({ id: uid(), name: 'Ana', phone: '+12025550123' }, { id: uid(), name: 'Luis', phone: '+12025550148' }, { id: uid(), name: 'Rosa' });
   st.debts.push({ id: uid(), person: 'Ana', direction: 'owed_to_me', amount: 10000, date: addDays(t0, -20), note: 'Deuda anterior', payments: [] },
