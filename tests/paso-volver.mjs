@@ -12,6 +12,6 @@ await a.hasta(() => a.boton('Reemplazar con este respaldo'), 'contenido'); await
 const mes = new Date().toISOString().slice(0, 7), doc = `data/users/prueba/mg/txns/${mes}`; const cfg = db.volcado()['data/users/prueba/mg'];
 const antes = db.volcado(); const items = { ...antes[doc]?.items };
 items['3f9c0a1b2c3d4e5f60718293'] = { type: 'expense', date: `${mes}-01`, amount: 2000, accountId: cfg.accounts[0].id, categoryId: cfg.categories[0].id, note: 'desde el chat', createdAt: new Date().toISOString(), source: 'claude' };
-await db.doc(doc).set({ items }); await espera(50); await a.toca('Movimientos'); const seVe = /desde el chat/.test(a.pantalla());
+await db.doc(doc).set({ items }); await espera(50); const seVe = /desde el chat/.test(a.pantalla());
 fs.writeFileSync(path.join(dir, 'volver.json'), JSON.stringify({ docs: antes, seVe, red: a.red, errores: a.errores }));
 process.exit(0);

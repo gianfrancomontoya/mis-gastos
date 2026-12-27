@@ -81,6 +81,19 @@ export function parseAmount(raw) {
 }
 export function centsToInput(c) { return (c / 100).toFixed(2); }
 
+// ---------- Celulares ----------
+// Se guardan con código de país ("+51987654321"). Un número de 9 cifras que empieza en 9 es de Perú.
+// Devuelve '' si está vacío y null si no se entiende.
+export function parsePhone(raw) {
+  const t = String(raw ?? '').trim(); if (!t) return '';
+  if (/[^\d\s+().-]/.test(t)) return null;
+  const intl = /^(\+|00)/.test(t); const d = t.replace(/\D/g, '').replace(/^00/, '');
+  if (!intl && /^9\d{8}$/.test(d)) return '+51' + d;
+  if (/^519\d{8}$/.test(d) || (intl && /^[1-9]\d{9,14}$/.test(d))) return '+' + d;
+  return null;
+}
+export function showPhone(p) { const m = String(p || '').match(/^\+51(\d{3})(\d{3})(\d{3})$/); return m ? `${m[1]} ${m[2]} ${m[3]}` : p || ''; }
+
 // ---------- Fechas (YYYY-MM-DD en hora local) ----------
 export function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

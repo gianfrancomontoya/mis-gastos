@@ -27,14 +27,15 @@ def main(entrada, salida):
     m = lambda c: '' if c is None else f'{c / 100:.2f}'
     tabla('cuentas', ['nombre', 'tipo', 'moneda', 'saldo'], [[a['name'], a.get('kind', 'dinero'), a.get('currency', 'PEN'), m(sal[a['id']])] for a in d['accounts']])
     tabla('categorias', ['nombre', 'tipo', 'archivada'], [[c['name'], c['type'], bool(c.get('archived'))] for c in d['categories']])
-    tabla('movimientos', ['id', 'fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'monto_recibido', 'mi_parte', 'tipo_de_cambio', 'nota'],
+    tabla('movimientos', ['id', 'fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'monto_recibido', 'mi_parte', 'tipo_de_cambio', 'nota', 'persona'],
           [[t['id'], t['date'], t['type'], cta.get(t['accountId'], ''), cta.get(t.get('toAccountId'), ''), cat.get(t.get('categoryId'), ''), m(t['amount']), m(t.get('toAmount')),
-            m((t.get('split') or {}).get('mine')), t.get('rate', ''), t.get('note', '')] for t in sorted(d['txns'], key=lambda t: t['date'])])
+            m((t.get('split') or {}).get('mine')), t.get('rate', ''), t.get('note', ''), t.get('person', '')] for t in sorted(d['txns'], key=lambda t: t['date'])])
     tabla('deudas', ['persona', 'sentido', 'fecha', 'monto', 'pagado', 'nota'],
           [[x['person'], x['direction'], x['date'], m(x['amount']), m(sum(p['amount'] for p in x.get('payments', []))), x.get('note', '')] for x in d['debts']])
     tabla('cuotas', ['nombre', 'sentido', 'con', 'cuotas', 'monto_cuota', 'pagadas', 'primera_fecha'],
           [[p['name'], p['dir'], p.get('person') or cta.get(p.get('accountId'), ''), p['n'], m(p['per']), len(p.get('paid') or {}), p['firstDate']] for p in d.get('plans', [])])
     tabla('metas', ['nombre', 'objetivo', 'fecha_limite', 'cuenta'], [[g['name'], m(g['target']), g.get('deadline', ''), cta.get(g.get('accountId'), '')] for g in d.get('goals', [])])
+    tabla('personas', ['nombre', 'celular'], [[p['name'], p.get('phone', '')] for p in d.get('people', [])])
     tabla('presupuestos', ['categoria', 'limite_mensual'], [[cat.get(k, k), m(v)] for k, v in d.get('budgets', {}).items()])
     print(f'{len(d["txns"])} movimientos, {len(d["accounts"])} cuentas y {len(d["debts"])} deudas en {out}')
     print(json.dumps([{'id': k, 'saldo': v} for k, v in sal.items()]))

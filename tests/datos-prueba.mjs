@@ -24,13 +24,14 @@ export async function estadoCompleto() {
   st.goals.push({ id: u.uid(), name: 'Meta en cuenta', target: 500000, accountId: usd.id });
   st.categories.find(c => c.name === 'Mascotas').archived = true; st.categories.find(c => c.name === 'Taxi').glyph = 'car';
   st.dismissedRecurring.push(cat('Taxi') + '|taxi'); st.recurring[0].done.push('2026-11'); st.recurring[0].paused = true;
+  m.rememberPerson(st, 'Persona A', '+12025550187'); st.people.push({ id: u.uid(), name: 'Persona C', hidden: true }); st.settings.seenAlerts = ['tope|x|1|2026-11'];
   st.settings.lockMinutes = 10; st.settings.backupEveryDays = 14;
   return JSON.parse(JSON.stringify(st));
 }
 // Lo que la app calcula y muestra: si esto coincide, los números son los mismos.
 export async function resumen(st) {
   const m = await mod('model.js'); const meses = [...new Set(st.txns.map(t => t.date.slice(0, 7)))].sort();
-  return { saldos: m.accountBalances(st), meses: meses.map(k => [k, m.monthTotals(st, k)]), personas: m.peopleBalances(st).map(p => [p.person, p.owedToMe, p.iOwe]),
+  return { saldos: m.accountBalances(st), meses: meses.map(k => [k, m.monthTotals(st, k)]), personas: m.peopleBalances(st).map(p => [p.person, p.owedToMe, p.iOwe]), libreta: m.peopleList(st, { all: true }),
     presupuestos: m.budgetStatus(st, meses.at(-1)).map(b => [b.cat.name, b.limit, b.spent]), tarjetas: st.accounts.filter(a => a.kind === 'credit').map(a => m.creditInfo(st, a)),
     compromisos: m.commitments(st), metas: st.goals.map(g => m.goalInfo(st, g)), inversiones: st.accounts.filter(a => a.kind === 'invest').map(m.investInfo) };
 }

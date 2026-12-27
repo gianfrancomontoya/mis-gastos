@@ -364,7 +364,7 @@ main.content { padding-top: 10px; }
 .btn.link.more { display: block; width: 100%; min-height: 44px; padding: 12px 0 0; font-size: 15px; text-align: center; }
 .btn.link.danger { color: var(--neg); } main > .btn.link.block { margin-bottom: 0; min-height: 44px; }
 .amt { font-weight: 750; font-size: 15.5px; white-space: nowrap; }
-.tx.todo, .txlist .tx { border-top: 0; padding: 9px 0; min-height: 58px; }
+.txlist .tx { border-top: 0; padding: 9px 0; min-height: 58px; }
 .tx-a.neu { font-weight: 650; }
 
 /* Inicio */
@@ -426,6 +426,45 @@ input.desc { border: 0; background: transparent; border-radius: 0; min-height: 5
 h2.sec { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 700; } h2.sec.tot { display: flex; justify-content: space-between; gap: 10px; } main > h2.sec:first-child { margin-top: 4px; }
 .card.fold { padding: 0; } .fold summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; padding: 12px 18px; font-weight: 700; cursor: pointer; border-radius: var(--r); } .fold summary::-webkit-details-marker { display: none; }
 .fold summary svg { width: 18px; height: 18px; color: var(--muted); transition: transform .2s var(--ease); } .fold[open] summary svg { transform: rotate(90deg); } .fold-b { padding: 0 18px 18px; } .fold-b > :first-child { margin-top: 0; border-top: 0; }
+
+/* ================= 2.6: Inicio con tus movimientos, avisos aparte y personas guardadas ================= */
+/* Campana: el punto aparece solo si hay algo por hacer */
+header .icon-btn { position: relative; }
+.punto { position: absolute; top: 7px; right: 7px; width: 11px; height: 11px; border-radius: 50%; background: var(--coral); border: 2px solid var(--card); }
+.aviso { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 0; } .aviso + .aviso { border-top: 1px solid var(--line-soft); }
+.aviso-b { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; min-height: 68px; padding: 10px 0 10px 12px; cursor: pointer; } .aviso-b:active { opacity: .6; }
+.aviso-t { font-weight: 700; font-size: 15.5px; line-height: 1.25; } .aviso .tx-s { white-space: normal; }
+.btn.aviso-go { flex: none; min-height: 44px; border-radius: 999px; padding: 8px 16px; border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+
+/* El mes: flechas junto al nombre y la lupa al final */
+.hero { margin-bottom: 8px; }
+.mes { display: flex; align-items: center; margin: 0 -6px; } .mes h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.02em; } .mes-sp { flex: 1; } .mes .icon-btn:disabled { opacity: .25; }
+.gasto { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 2px 4px 20px; cursor: pointer; } .gasto:active { opacity: .7; } .gasto .month-h { display: flex; } .gasto .month-h strong { font-size: 26px; }
+
+/* Lo que te deben, junto al patrimonio pero sin sumarse */
+.apart { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin: -14px 0 8px; padding: 6px 8px; cursor: pointer; font-size: 15px; font-weight: 650; color: var(--accent); text-align: center; } .apart:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* Buscar */
+.filtros { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 12px -16px 18px; padding: 0 16px; } .filtros::-webkit-scrollbar { display: none; }
+select.filtro { flex: none; width: auto; max-width: 190px; min-height: 44px; border-radius: 999px; padding: 8px 32px 8px 16px; font-size: 15px; font-weight: 650; background-color: var(--card); color: var(--muted); text-overflow: ellipsis; }
+select.filtro.on { background-color: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+/* Atajos del formulario */
+.hints { align-items: center; } .hint-l { flex: none; font-size: 14px; font-weight: 650; color: var(--muted); }
+
+/* Dividir */
+.splitbox .form { margin-top: 12px; }
+.line.split-row { margin: 0; gap: 12px; padding: 8px 10px 8px 14px; } .split-row .tile { width: 36px; height: 36px; } .split-row .sp-n { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-row input:first-child, .split-row input { flex: none; width: 112px; text-align: right; font-weight: 750; border-color: transparent; }
+.line.split-f { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 4px 18px; } .split-f .mine { margin: 0; } .split-f .btn.link { min-height: 44px; }
+.drop.box { border: 1px solid var(--line); border-radius: 15px; background: var(--field); min-height: 54px; } .drop.box .tile { width: 34px; height: 34px; border-radius: 11px; } .drop.box .tile.avatar { border-radius: 50%; }
+.pick .tile { width: 38px; height: 38px; }
+
+/* Aviso con "Deshacer" */
+.toast.act { display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 18px; text-align: left; width: max-content; }
+.toast.act button { border: 0; background: rgba(127, 150, 155, .25); color: inherit; font-size: 15px; font-weight: 800; min-height: 40px; padding: 6px 14px; border-radius: 11px; }
+.maybe summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--accent); }
+.aviso-b:focus-visible, .gasto:focus-visible, .aviso-go:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 
 /* Modo oscuro: texto oscuro sobre coral (el blanco no se leía) e íconos de cuenta tan claros como los de categoría */
 @media (prefers-color-scheme: dark) {

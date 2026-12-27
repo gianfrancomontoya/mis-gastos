@@ -1,6 +1,6 @@
 // Importación (Monefy, texto de Claude) y exportación CSV.
 import { parseAmount, validIso, today, addDays, norm, isoDate } from './util.js';
-import { findCategory, findAccount, ensureCategory, ensureAccount, addTxn, byId, looksLikeNumber } from './model.js';
+import { findCategory, findAccount, ensureCategory, ensureAccount, addTxn, byId, looksLikeNumber, rememberPerson } from './model.js';
 import { uid } from './util.js';
 
 export function parseCsv(text) {
@@ -20,16 +20,7 @@ export function parseCsv(text) {
   return rows.filter(r => r.some(x => x.trim() !== ''));
 }
 
-function dupKey(date, type, amount, cat, acc, note) { return [date, type, amount, norm(cat), norm(acc), norm(note)].join('|'); }
-function existingCounts(st) {
-  const m = new Map();
-  for (const t of st.txns) {
-    if (t.type !== 'expense' && t.type !== 'income') continue;
-    const k = dupKey(t.date, t.type, t.amount, byId(st.categories, t.categoryId)?.name, byId(st.accounts, t.accountId)?.name, t.note);
-    m.set(k, (m.get(k) || 0) + 1);
-  }
-  return m;
-}
+const dupKey = (date, type, amount, cat, acc) => [date, type, amount, norm(cat), norm(acc)].join('|');
 
 // ---------- Monefy ----------
 export function parseMonefy(text) {
@@ -73,20 +64,31 @@ export function parseMonefy(text) {
   return { rows: out, errors, currencies: [...currencies] };
 }
 
-// Prepara la importación: detecta duplicados (lo que ya tienes) y categorías/cuentas nuevas.
+// Prepara la importación: qué es nuevo, qué ya estaba y qué categorías o cuentas se crearían.
+// Se compara por fecha, tipo, monto, categoría y cuenta, porque la descripción se puede haber corregido después. Y se cuentan las
+// repeticiones: si el archivo trae dos pasajes iguales del mismo día y aquí hay uno, falta uno.
+// Lo que coincide con algo que no vino de un archivo pero dice otra cosa queda en `maybe`: puede ser otro gasto, y lo decide la persona.
 export function planImport(st, rows, source) {
-  const counts = existingCounts(st);
-  const toAdd = []; let dupes = 0; const newCats = new Set(), newAccs = new Set();
-  for (const r of rows) {
-    const k = dupKey(r.date, r.type, r.amount, r.cat, r.acc, r.note);
-    const c = counts.get(k) || 0;
-    if (c > 0) { counts.set(k, c - 1); dupes++; continue; }
-    toAdd.push(r);
-    if (!findCategory(st, r.cat, r.type)) newCats.add(`${r.cat} (${r.type === 'income' ? 'ingreso' : 'gasto'})`);
-    if (!findAccount(st, r.acc)) newAccs.add(r.acc);
+  const have = new Map();
+  for (const t of st.txns) {
+    if (t.type !== 'expense' && t.type !== 'income') continue;
+    const k = dupKey(t.date, t.type, t.amount, byId(st.categories, t.categoryId)?.name, byId(st.accounts, t.accountId)?.name);
+    if (!have.has(k)) have.set(k, []); have.get(k).push(t);
   }
-  const dates = toAdd.map(r => r.date).sort();
-  return { toAdd, dupes, newCats: [...newCats], newAccs: [...newAccs], from: dates[0], to: dates[dates.length - 1], source };
+  const take = (k, ok) => { const l = have.get(k) || []; const i = l.findIndex(ok); return i < 0 ? null : l.splice(i, 1)[0]; };
+  const toAdd = [], maybe = []; let dupes = 0;
+  // Primero lo idéntico, después lo que ya se importó y cambió de descripción, al final lo dudoso
+  let left = rows.filter(r => { const hit = take(dupKey(r.date, r.type, r.amount, r.cat, r.acc), t => norm(t.note) === norm(r.note)); if (hit) dupes++; return !hit; });
+  left = left.filter(r => { const hit = take(dupKey(r.date, r.type, r.amount, r.cat, r.acc), t => t.source === source); if (hit) dupes++; return !hit; });
+  for (const r of left) { const t = take(dupKey(r.date, r.type, r.amount, r.cat, r.acc), () => true); if (t) maybe.push({ row: r, note: t.note || '' }); else toAdd.push(r); }
+  return { ...summarize(st, toAdd), toAdd, maybe, dupes, source };
+}
+// Suma los dudosos a lo que se va a importar
+export function includeMaybe(st, plan) { const toAdd = plan.toAdd.concat(plan.maybe.map(x => x.row)); return Object.assign(plan, summarize(st, toAdd), { toAdd, maybe: [] }); }
+function summarize(st, list) {
+  const newCats = new Set(), newAccs = new Set(); const dates = list.map(r => r.date).sort();
+  for (const r of list) { if (!findCategory(st, r.cat, r.type)) newCats.add(`${r.cat} (${r.type === 'income' ? 'ingreso' : 'gasto'})`); if (!findAccount(st, r.acc)) newAccs.add(r.acc); }
+  return { newCats: [...newCats], newAccs: [...newAccs], from: dates[0], to: dates[dates.length - 1] };
 }
 export function applyImport(st, plan) {
   const batch = uid();
@@ -183,7 +185,7 @@ export function applyPaste(st, parsed) {
   for (const it of parsed.items) {
     if (!it.ok) continue; const x = it.txn; n++;
     if (x.type === 'owed' || x.type === 'iowe') {
-      st.debts.push({ id: uid(), person: x.person.trim(), direction: x.type === 'owed' ? 'owed_to_me' : 'i_owe', amount: x.amount, date: x.date, note: x.note, payments: [], batch, createdAt: new Date().toISOString() });
+      st.debts.push({ id: uid(), person: rememberPerson(st, x.person), direction: x.type === 'owed' ? 'owed_to_me' : 'i_owe', amount: x.amount, date: x.date, note: x.note, payments: [], batch, createdAt: new Date().toISOString() });
       continue;
     }
     if (x.type === 'transfer') {
@@ -201,7 +203,7 @@ export function applyPaste(st, parsed) {
     if (x.split && acc.currency === 'USD') x.split = null; // las divisiones van en soles
     const t = addTxn(st, { type: x.type, amount: x.amount, date: x.date, accountId: acc.id, categoryId: ensureCategory(st, x.cat, x.type).id, ...(acc.currency === 'USD' ? { rate: st.settings.usdRate || 0 } : {}),
       note: x.note, source: 'claude', batch, ...(x.split ? { split: { mine: x.split.mine } } : {}) });
-    if (x.split) for (const p of x.split.people) st.debts.push({ id: uid(), person: p.person, direction: 'owed_to_me', amount: p.amount, date: x.date, note: x.note, txnId: t.id, payments: [] });
+    if (x.split) for (const p of x.split.people) st.debts.push({ id: uid(), person: rememberPerson(st, p.person), direction: 'owed_to_me', amount: p.amount, date: x.date, note: x.note, txnId: t.id, payments: [] });
   }
   return { batch, n };
 }
@@ -213,13 +215,13 @@ function cell(v) {
   return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
 export function exportCsv(st) {
-  const L = [['fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'moneda', 'mi_parte', 'monto_recibido', 'nota'].join(',')];
+  const L = [['fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'moneda', 'mi_parte', 'monto_recibido', 'nota', 'persona'].join(',')];
   const TL = { expense: 'gasto', income: 'ingreso', transfer: 'transferencia', lend: 'prestamo_dado', reimburse: 'te_devolvieron', repay: 'pago_de_deuda' };
   const rows = [...st.txns].sort((a, b) => a.date.localeCompare(b.date));
   for (const t of rows) {
     L.push([t.date, TL[t.type], byId(st.accounts, t.accountId)?.name, t.toAccountId ? byId(st.accounts, t.toAccountId)?.name : '',
       t.categoryId ? byId(st.categories, t.categoryId)?.name : '', (t.amount / 100).toFixed(2), byId(st.accounts, t.accountId)?.currency || 'PEN',
-      t.split ? (t.split.mine / 100).toFixed(2) : '', t.toAmount != null ? (t.toAmount / 100).toFixed(2) : '', t.note].map(cell).join(','));
+      t.split ? (t.split.mine / 100).toFixed(2) : '', t.toAmount != null ? (t.toAmount / 100).toFixed(2) : '', t.note, t.person].map(cell).join(','));
   }
   return '\uFEFF' + L.join('\r\n') + '\r\n';
 }

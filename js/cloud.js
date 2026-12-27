@@ -1,8 +1,8 @@
 // Modo "cuenta de Claude": los datos viven en la base de datos de la app dentro de la cuenta de Claude
-// de Gianfranco (no en el teléfono). Así Claude, desde el chat, puede leerlos y registrar movimientos.
+// de su dueño (no en el teléfono). Así Claude, desde el chat, puede leerlos y registrar movimientos.
 //
 // Dónde se guarda cada cosa (ver DATOS.md):
-//   data/users/<uid>/mg                    documento "config": cuentas, categorías, presupuestos, cuotas, metas, ajustes, bloqueo
+//   data/users/<uid>/mg                    documento "config": cuentas, categorías, presupuestos, cuotas, metas, personas, ajustes, bloqueo
 //   data/users/<uid>/mg/txns/<AAAA-MM>     movimientos de ese mes: { items: { <id>: movimiento } }
 //   data/users/<uid>/mg/debts/<AAAA>       deudas de ese año:      { items: { <id>: deuda } }
 // data/users/<uid>/ es privado: solo lo ve esa persona (y Claude cuando trabaja por ella).
@@ -15,7 +15,7 @@
 // - Si no se pudo guardar, lo pendiente sigue en memoria y se reintenta solo.
 import { legible } from './model.js';
 
-export const CONFIG_FIELDS = ['v', 'settings', 'accounts', 'categories', 'budgets', 'recurring', 'dismissedRecurring', 'plans', 'goals', 'lock'];
+export const CONFIG_FIELDS = ['v', 'settings', 'accounts', 'categories', 'budgets', 'recurring', 'dismissedRecurring', 'plans', 'goals', 'people', 'lock'];
 const KINDS = {
   txns: { coll: 'txns', bucket: t => (t.date || '0000-00').slice(0, 7) },
   debts: { coll: 'debts', bucket: d => (d.date || '0000').slice(0, 4) },

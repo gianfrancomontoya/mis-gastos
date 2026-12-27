@@ -10,7 +10,7 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 ## Reglas
 - Este repositorio es público: nunca datos reales, ni siquiera como ejemplo o en una prueba.
 - El mismo código corre dentro y fuera de Claude. Todo lo que use `globalThis.claude` va detrás de `CLOUD`, con una alternativa que sirva sin Claude.
-- Un campo nuevo del estado se agrega en `upgrade()` (js/model.js), en `CONFIG_FIELDS` (js/cloud.js) si no es movimiento ni deuda, en `DATOS.md` y en `tests/datos-prueba.mjs`.
+- Un campo nuevo del estado se agrega en `newState()`, `upgrade()` y `problemIn()` (js/model.js), en `CONFIG_FIELDS` (js/cloud.js) si no es movimiento ni deuda, en `DATOS.md` y en `tests/datos-prueba.mjs`.
 - Dentro de Claude escriben a la vez la app, el chat y una tarea diaria. `js/cloud.js` junta los cambios campo por campo: no volver a guardar un documento entero sin releerlo, y correr `tests/sincronia.test.mjs`.
 - Todo dato de un archivo, del chat o de la base puede venir mal: pasa por `legible()` o `problemIn()` (js/model.js), los colores por `safeColor()`, y se muestra con `h()`, nunca con HTML.
 - Montos en céntimos enteros. Una transferencia o el pago de una tarjeta nunca es gasto.
@@ -20,6 +20,11 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 
 ## Una pantalla, un propósito
 Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, comprobar que ayuda a su propósito; si no, va a un toque de distancia (detalle, hoja o bloque cerrado con `fold`).
-- Inicio: cuánto tengo, cómo va el mes y qué debo hacer. Movimientos: encontrar uno. Registrar: anotar en segundos (monto, descripción, categoría, fecha, cuenta). Reportes: en qué se va el dinero este mes. Más: llegar a lo que no se usa a diario. Cuentas: cuánto tengo y dónde. Divisiones: quién me debe.
+- Inicio: cuánto tengo y en qué se va el mes (disponible, gastado y la lista). Avisos (campana): lo que falta hacer, y nada de eso en Inicio; cada aviso trae el botón que lo resuelve. Buscar (lupa): encontrar un movimiento. Registrar: anotar en segundos. Divisiones: quién me debe. Personas: guardar con quién divide. Reportes: en qué se va el dinero este mes. Más: llegar a lo que no se usa a diario. Cuentas: cuánto tengo y dónde.
+- Que la persona no piense: lo que la app ya sabe se propone o se llena solo (descripciones, lugares, reparto, cuenta de la última cuota), y lo que registra con un toque se puede deshacer.
 - Los totales y las filas muestran lo que le costó a él (`countedAmount`), nunca el total pagado por todos.
 - Una sola cifra grande por pantalla, y sin párrafos de explicación: eso vive en "Cómo funciona".
+
+## Sirve para cualquier persona y teléfono
+- Nada supone el nombre, el teléfono ni las cuentas de su dueño. Las instrucciones cambian con `ANDROID` e `IOS`.
+- Fuera de Claude, el botón Atrás de Android cierra la hoja o vuelve una pantalla (`syncHistory`): una hoja nueva se abre con `sheet` o `dialog` para que funcione.

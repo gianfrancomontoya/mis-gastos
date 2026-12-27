@@ -1,6 +1,6 @@
 # Mis Gastos
 
-App personal de gastos e ingresos en soles y dólares, para iPhone (web app instalable).
+App personal de gastos e ingresos en soles y dólares, para iPhone y Android (web app instalable).
 Reemplaza a Monefy.
 
 - **Privada**: no hay servidor, cuentas ni analítica. Los datos viven solo en el
@@ -14,7 +14,7 @@ Reemplaza a Monefy.
 
 ## Funciones
 Registro rápido (gasto, ingreso, transferencia), cuentas con saldo, divisiones y
-préstamos, presupuestos mensuales con avisos, gastos fijos como sugerencias que se
+préstamos con una lista de personas y su mensaje de WhatsApp, presupuestos mensuales, avisos en un solo lugar, gastos fijos como sugerencias que se
 confirman, reportes por mes y categoría, búsqueda y filtros, importación desde
 Monefy (CSV, sin duplicar), pegado de movimientos generados por cualquier IA
 (ver `FORMATO-PEGAR.md`), respaldo cifrado, exportación completa en JSON y CSV, bloqueo con PIN y
@@ -36,11 +36,14 @@ en su lugar, **Más → Ajustes → Pegar desde tu IA** sirve con cualquier IA. 
 `python3 tools/leer_exportacion.py <archivo.json> <carpeta>`.
 Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web con HTTPS.
 
-## Instalar en iPhone
-1. Abrir la dirección de la app en **Safari**.
-2. Compartir → **Agregar a pantalla de inicio**.
-3. Abrir desde el ícono y crear el PIN. (Los datos de Safari y los de la app
-   del ícono son independientes en iOS.)
+## Instalar
+**iPhone:** abrir la dirección en **Safari** → Compartir → **Agregar a pantalla de inicio**, abrirla desde el ícono y crear el PIN.
+(Los datos de Safari y los de la app del ícono son independientes en iOS.)
+
+**Android:** abrir la dirección en **Chrome** → **Instalar** (o ⋮ → Agregar a pantalla principal), abrirla desde el ícono y crear el PIN.
+
+Cada persona usa su propia copia: los datos quedan cifrados solo en su teléfono y nadie más los ve, tampoco quien publicó la app.
+Para pasar de un teléfono a otro, guardar un respaldo cifrado y restaurarlo en el nuevo.
 
 ## Desarrollo
 Archivos estáticos, sin compilación. Para probar en local:

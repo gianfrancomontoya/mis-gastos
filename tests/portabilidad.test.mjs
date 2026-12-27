@@ -22,7 +22,7 @@ const igual = async (otro, que) => {
 test('los datos de prueba usan todo lo que la app guarda', () => {
   assert.deepEqual([...new Set(st.txns.map(t => t.type))].sort(), ['expense', 'income', 'lend', 'reimburse', 'repay', 'transfer']);
   assert.ok(st.txns.some(t => t.split) && st.txns.some(t => t.toAmount) && st.txns.some(t => t.rate) && st.accounts.some(a => a.kind === 'credit') && st.accounts.some(a => a.holdings));
-  for (const k of ['debts', 'plans', 'goals', 'recurring', 'dismissedRecurring']) assert.ok(st[k].length, k); assert.ok(Object.keys(st.budgets).length);
+  for (const k of ['debts', 'plans', 'goals', 'recurring', 'dismissedRecurring', 'people']) assert.ok(st[k].length, k); assert.ok(Object.keys(st.budgets).length);
 });
 test('1. dentro de Claude: entra con PIN y baja JSON, CSV y respaldo cifrado', () => {
   paso('paso-exportar.mjs'); const l = lee('exportar.log.json'); assert.deepEqual(l.errores, []); assert.equal(l.archivos.length, 3);

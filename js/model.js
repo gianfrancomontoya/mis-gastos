@@ -1,5 +1,5 @@
 // Modelo de datos y cálculos. Montos en céntimos (enteros positivos); el tipo define el signo.
-import { uid, monthKey, norm, today, shiftMonth, daysInMonth, addDays } from './util.js';
+import { uid, monthKey, norm, today, shiftMonth, daysInMonth, addDays, parsePhone } from './util.js';
 
 export const TYPES = {
   expense: { label: 'Gasto', sign: -1, counted: true },
@@ -21,7 +21,7 @@ export function guessIcon(name, type) { const k = norm(name); return (Object.pro
 
 export function newState() {
   const st = { v: 1, accounts: [], categories: [], txns: [], debts: [], budgets: {}, recurring: [], dismissedRecurring: [],
-    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, usdRate: null, createdAt: new Date().toISOString() }, plans: [], goals: [] };
+    settings: { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, usdRate: null, createdAt: new Date().toISOString() }, plans: [], goals: [], people: [] };
   const exp = ['Comida', 'Restaurante', 'Transporte', 'Taxi', 'Casa', 'Servicios', 'Salud', 'Higiene', 'Ropa', 'Entretenimiento',
     'Comunicaciones', 'Regalos', 'Deportes', 'Mascotas', 'Viajes', 'Educación', 'Otros'];
   const inc = ['Sueldo', 'Trabajos extra', 'Regalos recibidos', 'Otros ingresos'];
@@ -35,6 +35,7 @@ export function newState() {
 // con un bloqueo de 0 o de mil millones de minutos la app se cerraría al instante, siempre.
 export function upgrade(st) {
   st.dismissedRecurring ||= []; st.debts ||= []; st.recurring ||= []; st.budgets ||= {}; st.plans ||= []; st.goals ||= [];
+  if (!Array.isArray(st.people)) st.people = [];
   const s = st.settings = { lockMinutes: 5, lockOnHideSeconds: 60, lastBackupAt: null, backupEveryDays: 7, ...(st.settings || {}) };
   const between = (k, lo, hi, def) => { if (!(typeof s[k] === 'number' && s[k] >= lo && s[k] <= hi)) s[k] = def; };
   between('lockMinutes', 1, 60, 5); between('lockOnHideSeconds', 0, 3600, 60); between('backupEveryDays', 1, 90, 7);
@@ -59,7 +60,7 @@ export function problemIn(st) {
   if (!st || typeof st !== 'object') return 'no trae datos';
   const list = k => (st[k] == null ? [] : st[k]);
   for (const k of ['txns', 'accounts', 'categories']) if (!Array.isArray(st[k])) return 'faltan partes';
-  for (const k of ['debts', 'recurring', 'dismissedRecurring', 'plans', 'goals']) if (!Array.isArray(list(k))) return 'faltan partes';
+  for (const k of ['debts', 'recurring', 'dismissedRecurring', 'plans', 'goals', 'people']) if (!Array.isArray(list(k))) return 'faltan partes';
   const named = x => x && typeof x === 'object' && typeof x.id === 'string' && x.id && typeof x.name === 'string';
   const optional = v => v == null || amountOk(v);
   if (!st.txns.every(t => legible('txns', t))) return 'hay movimientos que no se pueden leer';
@@ -69,8 +70,9 @@ export function problemIn(st) {
   if (!list('recurring').every(r => named(r) && amountOk(r.amount))) return 'hay gastos fijos que no se pueden leer';
   if (!list('plans').every(p => named(p) && Number.isInteger(p.n) && p.n >= 1 && p.n <= 600 && amountOk(p.per) && optional(p.lastPer) && DATE.test(p.firstDate))) return 'hay cuotas que no se pueden leer';
   if (!list('goals').every(g => named(g) && amountOk(g.target) && textOrNone(g.deadline) && (g.entries == null || (Array.isArray(g.entries) && g.entries.every(e => e && amountOk(e.amount) && DATE.test(e.date)))))) return 'hay metas que no se pueden leer';
+  if (!list('people').every(p => named(p) && textOrNone(p.phone))) return 'hay personas que no se pueden leer';
   if (Object.values(st.budgets || {}).some(v => !optional(v))) return 'hay presupuestos que no se pueden leer';
-  for (const k of ['txns', 'debts', 'accounts', 'categories']) if (new Set(list(k).map(x => x.id)).size !== list(k).length) return 'hay registros repetidos';
+  for (const k of ['txns', 'debts', 'accounts', 'categories', 'people']) if (new Set(list(k).map(x => x.id)).size !== list(k).length) return 'hay registros repetidos';
   return null;
 }
 
@@ -132,13 +134,14 @@ export function incomeByCat(st, mk) {
   return byCat;
 }
 
+// Gastar justo el tope no es pasarse: 'full' es llegar, 'over' es gastar de más.
 export function budgetStatus(st, mk) {
   const { byCat } = monthTotals(st, mk);
   const out = [];
   for (const [catId, limit] of Object.entries(st.budgets)) {
     if (!limit) continue; const cat = byId(st.categories, catId); if (!cat || cat.archived) continue;
     const spent = byCat[catId] || 0; const pct = spent / limit;
-    out.push({ cat, limit, spent, pct, level: pct >= 1 ? 'over' : pct >= 0.8 ? 'warn' : 'ok' });
+    out.push({ cat, limit, spent, pct, level: spent > limit ? 'over' : spent === limit ? 'full' : pct >= 0.8 ? 'warn' : 'ok' });
   }
   return out.sort((a, b) => b.pct - a.pct);
 }
@@ -156,8 +159,42 @@ export function peopleBalances(st) {
   }
   return [...m.values()].sort((a, b) => (b.owedToMe - b.iOwe) - (a.owedToMe - a.iOwe));
 }
-export function knownPeople(st) {
-  const set = new Map(); for (const d of st.debts) set.set(norm(d.person), d.person); return [...set.values()].sort((a, b) => a.localeCompare(b, 'es'));
+
+// ---------- Personas ----------
+// st.people es la libreta: { id, name, phone?, hidden? }. Las deudas y cuotas siguen guardando el nombre (así también las escribe
+// Claude desde el chat); la libreta se une por nombre, sin mayúsculas ni tildes. Quien ya tiene una deuda o cuota aparece aunque no esté anotado.
+export function peopleList(st, { all = false } = {}) {
+  const m = new Map();
+  for (const p of st.people || []) if (p && typeof p.name === 'string' && p.name.trim() && !m.has(norm(p.name))) m.set(norm(p.name), { name: p.name, phone: phoneIn(p), hidden: !!p.hidden, uses: 0 });
+  const see = name => { if (typeof name !== 'string' || !name.trim()) return; const k = norm(name); const e = m.get(k) || { name, phone: '', hidden: false, uses: 0 }; e.uses++; m.set(k, e); };
+  for (const d of st.debts || []) see(d.person);
+  for (const pl of st.plans || []) if (pl.withKind === 'person') see(pl.person);
+  return [...m.values()].filter(p => all || !p.hidden).sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name, 'es'));
+}
+const phoneIn = p => (p?.phone == null ? '' : parsePhone(p.phone) || '');
+const inBook = (st, name) => (st.people || []).find(p => typeof p?.name === 'string' && norm(p.name) === norm(name));
+export function phoneOf(st, name) { return phoneIn(inBook(st, name)); }
+// Devuelve el nombre como ya está escrito en la app y lo deja guardado para la próxima vez.
+export function rememberPerson(st, name, phone) {
+  const clean = String(name).replace(/\s+/g, ' ').trim(); let p = inBook(st, clean);
+  if (!p) { p = { id: uid(), name: peopleList(st, { all: true }).find(x => norm(x.name) === norm(clean))?.name || clean }; (st.people ||= []).push(p); }
+  delete p.hidden;
+  if (phone !== undefined) { if (phone) p.phone = phone; else delete p.phone; }
+  return p.name;
+}
+// Cambia el nombre en todos lados. Si el nuevo ya existe, las dos cuentas quedan juntas.
+export function renamePerson(st, from, to) {
+  const k = norm(from), other = norm(to) !== k ? inBook(st, to) : null; const mine = inBook(st, from); const name = String(to).replace(/\s+/g, ' ').trim();
+  for (const list of [st.debts, st.plans, st.txns]) for (const x of list) { if (x.person && norm(x.person) === k) x.person = name; for (const y of Array.isArray(x.split?.people) ? x.split.people : []) if (y?.person && norm(y.person) === k) y.person = name; }
+  if (other) { other.name = name; if (!phoneIn(other) && phoneIn(mine)) other.phone = mine.phone; if (mine) st.people = st.people.filter(p => p !== mine); return name; }
+  if (mine) mine.name = name; else st.people.push({ id: uid(), name });
+  return name;
+}
+// Quita a alguien de la libreta. Con historia en la app solo se oculta de las opciones: sus deudas no se tocan.
+export function forgetPerson(st, name) {
+  const used = (peopleList(st, { all: true }).find(p => norm(p.name) === norm(name))?.uses || 0) > 0;
+  if (!used) { st.people = st.people.filter(p => norm(p?.name) !== norm(name)); return; }
+  rememberPerson(st, name); inBook(st, name).hidden = true;
 }
 
 // ---------- Gastos fijos: solo como sugerencias que confirmas ----------
@@ -180,16 +217,18 @@ export function recurringDue(st, ref = today()) {
 // Detecta posibles gastos fijos en tu historial: misma nota y categoría en 3+ de los últimos 6 meses con monto parecido.
 export function detectRecurring(st, ref = today()) {
   const mk = monthKey(ref); const from = shiftMonth(mk, -6);
+  const cuotas = new Set((st.plans || []).flatMap(pl => Object.values(pl.paid || {}).map(x => x?.txnId)).filter(Boolean));
   const groups = new Map();
   for (const t of st.txns) {
-    if (t.type !== 'expense' || !t.note) continue;
+    if (t.type !== 'expense' || !t.note || t.source === 'cuotas' || cuotas.has(t.id)) continue;
     const m = monthKey(t.date); if (m < from || m >= mk) continue;
     const key = t.categoryId + '|' + norm(t.note);
     const g = groups.get(key) || { note: t.note, categoryId: t.categoryId, accountId: t.accountId, months: new Map() };
     const e = g.months.get(m) || { amount: 0, days: [] }; e.amount += t.amount; e.days.push(Number(t.date.slice(8)));
     g.months.set(m, e); groups.set(key, g);
   }
-  const existing = new Set(st.recurring.map(r => r.categoryId + '|' + norm(r.name)));
+  // Lo que ya es un gasto fijo o una compra en cuotas no se vuelve a proponer
+  const existing = new Set([...st.recurring, ...(st.plans || [])].map(r => r.categoryId + '|' + norm(r.name)));
   const dismissed = new Set(st.dismissedRecurring || []);
   const out = [];
   for (const [key, g] of groups) {
@@ -221,9 +260,11 @@ export function openDebtsOf(st, person) {
   return st.debts.filter(d => norm(d.person) === n && debtOpen(d) > 0)
     .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
 }
+function debtSource(st, d) { let l = d.note; if (!l && d.txnId) { const t = byId(st.txns, d.txnId); l = t && (t.note || byId(st.categories, t.categoryId)?.name); } return l; }
+// Nombre corto de una deuda para usarlo como descripción de su pago
+export function debtName(st, d) { return debtSource(st, d) || byId(st.categories, d.categoryId)?.name || 'Préstamo'; }
 function debtLabel(st, d) {
-  let l = d.note;
-  if (!l && d.txnId) { const t = byId(st.txns, d.txnId); l = t && (t.note || byId(st.categories, t.categoryId)?.name); }
+  let l = debtSource(st, d);
   if (!l) l = d.direction === 'owed_to_me' ? 'préstamo' : 'lo que te debo';
   if (debtOpen(d) !== d.amount) l += ' (resto)';
   return l.replace(/\s+/g, ' ').trim();
@@ -251,20 +292,22 @@ export function settlePerson(st, person, cash, accountId, date) {
   const net = O - I;
   if (cash > 0 && cash > net) throw new Error('Es más de lo que te debe');
   if (cash < 0 && -cash > -net) throw new Error('Es más de lo que le debes');
-  const note = `Cuenta con ${person}`;
+  // La descripción dice qué fue; con quién va en su propio campo
+  const label = list => { const names = [...new Set(list.map(d => debtName(st, d)))]; return names.length > 1 ? `${names[0]} y ${names.length - 1} más` : names[0]; };
+  const who = items[0]?.person || person;
   const payIOwe = (list, budget) => { // salida de dinero por lo que le debías
     let repay = 0; const repayDebts = [];
     for (const d of list) {
       const amt = Math.min(debtOpen(d), budget); if (amt <= 0) break; budget -= amt;
-      if (d.categoryId) { const t = addTxn(st, { type: 'expense', amount: amt, date, accountId, categoryId: d.categoryId, note: d.note || note, source: 'division' }); (d.payments ||= []).push({ date, amount: amt, txnId: t.id }); }
+      if (d.categoryId) { const t = addTxn(st, { type: 'expense', amount: amt, date, accountId, categoryId: d.categoryId, note: debtName(st, d), person: who, source: 'division' }); (d.payments ||= []).push({ date, amount: amt, txnId: t.id }); }
       else { repay += amt; repayDebts.push([d, amt]); }
     }
-    if (repay) { const t = addTxn(st, { type: 'repay', amount: repay, date, accountId, note, source: 'division' }); for (const [d, a] of repayDebts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
+    if (repay) { const t = addTxn(st, { type: 'repay', amount: repay, date, accountId, note: label(repayDebts.map(x => x[0])), person: who, source: 'division' }); for (const [d, a] of repayDebts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
   };
   const collect = (list, budget) => { // entrada de dinero por lo que te debían
     let got = 0; const parts = [];
     for (const d of list) { const amt = Math.min(debtOpen(d), budget); if (amt <= 0) break; budget -= amt; got += amt; parts.push([d, amt]); }
-    if (got) { const t = addTxn(st, { type: 'reimburse', amount: got, date, accountId, note, source: 'division' }); for (const [d, a] of parts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
+    if (got) { const t = addTxn(st, { type: 'reimburse', amount: got, date, accountId, note: label(parts.map(x => x[0])), person: who, source: 'division' }); for (const [d, a] of parts) (d.payments ||= []).push({ date, amount: a, txnId: t.id }); }
   };
   if (cash >= 0) { payIOwe(mine, I); collect(owed, cash + I); }
   else { collect(owed, O); payIOwe(mine, -cash + O); }
@@ -358,12 +401,18 @@ export function commitments(st, months = 6, ref = today()) {
   }
   return rows;
 }
+// Cuenta con la que se pagó la última cuota: la próxima se registra igual, sin preguntar
+export function planAccount(st, pl) {
+  if (pl.withKind === 'card') return pl.accountId;
+  const last = Object.entries(pl.paid || {}).filter(([, x]) => x?.txnId).sort((a, b) => b[0] - a[0]).map(([, x]) => byId(st.txns, x.txnId)).find(Boolean);
+  const a = last && byId(st.accounts, last.accountId); return a && !a.archived ? a.id : null;
+}
 export function payCuota(st, pl, i, { amount, accountId, date }) {
   const acc = pl.withKind === 'card' ? pl.accountId : accountId;
-  const note = `Cuota ${i + 1}/${pl.n} · ${pl.name}${pl.withKind === 'person' ? ' (' + pl.person + ')' : ''}`;
+  const extra = { note: pl.name, source: 'cuotas', ...(pl.withKind === 'person' ? { person: pl.person } : {}) }; // qué cuota es se ve en Cuotas
   let t;
-  if (pl.dir === 'receive') t = addTxn(st, { type: 'reimburse', amount, date, accountId: acc, note, source: 'cuotas' });
-  else t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, note, source: 'cuotas', ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) });
+  if (pl.dir === 'receive') t = addTxn(st, { type: 'reimburse', amount, date, accountId: acc, ...extra });
+  else t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, ...extra, ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) });
   (pl.paid ||= {})[i] = { date, txnId: t.id }; return t;
 }
 
@@ -386,4 +435,20 @@ export function goalInfo(st, g, ref = today()) {
 export function investInfo(acc) {
   const hs = acc.holdings || []; const invested = hs.reduce((s, x) => s + (x.invested || 0), 0), value = hs.reduce((s, x) => s + (x.value || 0), 0);
   return { invested, value, gain: value - invested, pct: invested ? (value - invested) / invested : 0 };
+}
+
+// ---------- Rutas: origen y destino ----------
+// "Taxi casa a trabajo", "Pasaje casa a Miraflores": la primera palabra dice en qué, y lo demás de dónde a dónde.
+export function parseRoute(note) {
+  const m = String(note || '').replace(/\s+/g, ' ').trim().match(/^(\S+)(?: (.+?))? a (.+)$/i); if (!m || /^regreso\b/i.test(m[2] || '')) return null;
+  return { by: m[1], from: m[2] || '', to: m[3] };
+}
+export const isRide = c => !!c && /^(transporte|taxi|pasajes|movilidad)$/.test(norm(c.name));
+// Tus lugares, del más al menos usado. `from`: solo los destinos de ese origen van primero.
+export function places(st, from = null) {
+  const rides = new Set(st.categories.filter(isRide).map(c => c.id)); const m = new Map();
+  const add = (name, w) => { if (!name) return; const k = norm(name); const e = m.get(k) || { name, n: 0, w: 0 }; e.n++; e.w += w; m.set(k, e); };
+  for (const t of st.txns) { if (t.type !== 'expense' || !rides.has(t.categoryId)) continue; const r = parseRoute(t.note); if (!r) continue;
+    if (from === null) { add(r.from, 1); add(r.to, 0.5); } else { add(r.to, norm(r.from) === norm(from) ? 100 : 1); add(r.from, norm(r.to) === norm(from) ? 50 : 0.5); } }
+  return [...m.values()].filter(e => from === null || norm(e.name) !== norm(from)).sort((a, b) => b.w - a.w || b.n - a.n).map(e => e.name);
 }

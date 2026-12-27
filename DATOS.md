@@ -8,7 +8,7 @@ La app funciona de dos formas con el mismo código:
 
 | Modo | Dónde viven los datos | Protección |
 |---|---|---|
-| App del iPhone (GitHub Pages) | IndexedDB del teléfono | Cifrados con AES-256-GCM bajo el PIN |
+| App independiente, en iPhone o Android (GitHub Pages) | IndexedDB del teléfono | Cifrados con AES-256-GCM bajo el PIN |
 | Dentro de la cuenta de Claude (artifact) | Base de datos privada del artifact, solo de su dueño | El PIN bloquea la entrada a la app; los datos **no** están cifrados con el PIN, para que Claude pueda leerlos |
 
 Nunca se guardan números de tarjeta, de cuenta ni claves. Las cuentas se guardan
@@ -27,7 +27,8 @@ solo con su nombre y su saldo.
 
 ```
 v                  1
-settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt, ... }
+settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt,
+                     seenAlerts?: avisos de tope ya vistos este mes, splitwiseName?: su nombre en Splitwise, ... }
 accounts[]         cuentas
 categories[]       categorías
 txns[]             movimientos
@@ -37,6 +38,7 @@ recurring[]        gastos fijos (solo sugerencias que él confirma)
 dismissedRecurring[]
 plans[]            compras en cuotas (con banco o con personas)
 goals[]            metas de ahorro
+people[]           libreta de personas con las que divide
 lock               solo en modo Claude: { kind, salt, iter, hash } del PIN (PBKDF2-SHA256). Nunca se exporta.
 ```
 
@@ -59,7 +61,8 @@ En una tarjeta, un saldo negativo es deuda.
   toAccountId?, toAmount?,      // transferencias (toAmount si cambia de moneda)
   rate?,                        // tipo de cambio usado en cuentas en dólares
   split?: { mine, people: [{ person, amount }] },  // gasto dividido: mine es lo suyo
-  source?, batch?, person? }
+  source?, batch?,
+  person? }                     // con quién fue: préstamos, devoluciones y cuotas con una persona
 ```
 `type`:
 
@@ -71,6 +74,19 @@ En una tarjeta, un saldo negativo es deuda.
 | `lend` | Le prestó dinero a alguien | No |
 | `reimburse` | Le devolvieron dinero | No |
 | `repay` | Pagó una deuda suya | No |
+
+### Persona
+```
+{ id, name, phone?, hidden?: true }
+```
+`phone` va con código de país: `"+51987654321"`. `hidden` la quita de las opciones sin tocar su historia.
+Las deudas, cuotas y movimientos se unen a la persona **por nombre** (campo `person`), sin importar mayúsculas ni tildes:
+usar el nombre tal como está en `people` o en sus deudas. Si es alguien nuevo, basta escribir la deuda con su nombre: la app ya la muestra en la lista.
+Un cambio de nombre se hace desde la app, que lo corrige en todos lados.
+
+### Descripción (`note`) de un movimiento
+Qué fue o dónde, corto y siempre igual. No lleva la persona (va en `person`), ni el número de cuota (se ve en `plans[].paid`), ni monto, mes o cuenta.
+En taxi y pasajes, `Taxi <origen> a <destino>`: con eso la app propone los lugares más usados. Ningún cálculo depende de este texto.
 
 ### Deuda con una persona
 ```
@@ -85,7 +101,7 @@ Todo va bajo la carpeta privada del dueño, `data/users/<uid>/` (`<uid>` lo da `
 
 | Documento | Contenido |
 |---|---|
-| `data/users/<uid>/mg` | Configuración: `v, settings, accounts, categories, budgets, recurring, dismissedRecurring, plans, goals, lock` |
+| `data/users/<uid>/mg` | Configuración: `v, settings, accounts, categories, budgets, recurring, dismissedRecurring, plans, goals, people, lock` |
 | `data/users/<uid>/mg/txns/<AAAA-MM>` | `{ items: { <id>: movimiento sin el campo id } }`, un documento por mes según `date` |
 | `data/users/<uid>/mg/debts/<AAAA>` | `{ items: { <id>: deuda sin el campo id } }`, un documento por año según `date` |
 
@@ -121,7 +137,7 @@ Claude escribe aparece en la app abierta.
 7. Confirmarle en una línea lo que quedó registrado.
 
 Un registro sin `type` conocido, `date` `AAAA-MM-DD` o `amount` numérico no se puede leer: la app no lo suma, lo conserva y
-muestra un aviso en Inicio.
+lo avisa en la campana de Inicio.
 
 Cosas que Claude **no** hace desde el chat: cambiar `lock`, borrar meses enteros,
 escribir números de tarjeta o de cuenta, o registrar algo que él no dijo.
@@ -133,8 +149,8 @@ escribir números de tarjeta o de cuenta, o registrar algo que él no dijo.
   Es el estado descrito arriba, legible por cualquier programa. Desde la 2.3.0 la app también
   lo vuelve a abrir (Restaurar), y `tools/leer_exportacion.py` lo convierte en tablas CSV sin usar la app.
 - **Exportar movimientos (CSV)**: columnas
-  `fecha, tipo, cuenta, cuenta_destino, categoria, monto, moneda, mi_parte, monto_recibido, nota`
+  `fecha, tipo, cuenta, cuenta_destino, categoria, monto, moneda, mi_parte, monto_recibido, nota, persona`
   (montos con punto decimal). La app puede volver a importar
-  sus gastos e ingresos sin duplicar, pero no transferencias, deudas, cuotas ni metas: para mover todo, usar el JSON.
+  sus gastos e ingresos sin duplicar, aunque la descripción haya cambiado, pero no transferencias, deudas, cuotas ni metas: para mover todo, usar el JSON.
 - **Respaldo cifrado** (opcional): el mismo estado cifrado con una contraseña,
-  compatible entre la app del iPhone y la versión de Claude.
+  compatible entre la app independiente y la versión de Claude.
