@@ -52,8 +52,6 @@ header.top h1 { flex: 1; text-align: center; white-space: nowrap; overflow: hidd
 header.top.root { align-items: flex-end; padding: calc(var(--safe-t) + 14px) 10px 10px 20px; border-bottom: 0; }
 header.top.root .ttl { flex: 1; min-width: 0; }
 header.top.root h1 { text-align: left; font-size: 30px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
-.kicker { display: block; font-size: 13px; font-weight: 650; color: var(--muted); margin-bottom: 2px; }
-.kicker::first-letter { text-transform: uppercase; }
 .back, .back-sp { width: 44px; height: 44px; flex: none; }
 .back { border: 0; background: none; color: var(--accent); padding: 0; display: grid; place-items: center; border-radius: 14px; }
 .back svg { width: 26px; height: 26px; }
@@ -381,8 +379,6 @@ input.desc { border: 0; background: transparent; border-radius: 0; min-height: 5
 .drop .dt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .drop .dt small { color: var(--muted); font-size: 14px; font-weight: 550; margin-right: 8px; }
 .drop.unset .dt { color: var(--muted); font-weight: 550; }
 .drop:focus-visible, .kind:focus-visible, .pick:focus-visible, .qtile:focus-visible, .duo button:focus-visible, .fold summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-.hints { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 14px 12px; } .hints:empty { display: none; } .hints::-webkit-scrollbar { display: none; }
-.hints .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; background: var(--field); } .hints .chip svg { width: 16px; height: 16px; color: var(--accent); }
 .line.fx { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 18px; font-weight: 600; } .line.fx > span { flex: 1; } .line.fx small { margin-top: 1px; } .line.fx input { width: 128px; text-align: right; font-weight: 750; border: 0; }
 .btn.split-b { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; } .btn.split-b svg { width: 18px; height: 18px; }
 .splitbox { margin: 6px 0 4px; } .split-h { margin: 12px 4px 4px; } .mine { margin: 8px 4px; }
@@ -434,8 +430,6 @@ header .icon-btn { position: relative; }
 select.filtro { flex: none; width: auto; max-width: 190px; min-height: 44px; border-radius: 999px; padding: 8px 32px 8px 16px; font-size: 15px; font-weight: 650; background-color: var(--card); color: var(--muted); text-overflow: ellipsis; }
 select.filtro.on { background-color: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
-/* Atajos del formulario */
-.hints { align-items: center; } .hint-l { flex: none; font-size: 14px; font-weight: 650; color: var(--muted); }
 
 /* Dividir */
 .splitbox .form { margin-top: 12px; }
@@ -487,7 +481,7 @@ select.filtro.on { background-color: var(--accent-soft); border-color: var(--acc
    Posiciones fijas: flechas en los bordes, columnas iguales, textos que se cortan con "…" y renglones de alto constante. */
 .l1 { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt { min-width: 0; } .lbl-i { flex: 1; overflow: hidden; } .amt, .budget-h > span:last-child { flex: none; } .oculto { visibility: hidden; }
-header.top.root h1 { font-size: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; } .kicker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header.top.root h1 { font-size: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; }
 .hero-n { white-space: nowrap; line-height: 46px; } .hero-n.l { font-size: 34px; } .hero-n.xl { font-size: 27px; }
 .sumup strong { white-space: nowrap; line-height: 44px; } .sumup strong.l { font-size: 30px; } .sumup strong.xl { font-size: 24px; } .gastado strong { white-space: nowrap; line-height: 46px; } .gastado strong.l { font-size: 32px; } .gastado strong.xl { font-size: 26px; }
 
@@ -522,8 +516,6 @@ select.filtro { width: 100%; max-width: none; border-radius: 14px; padding: 8px 
 /* Registrar */
 .amtbox { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-content: normal; gap: 10px; height: 78px; padding: 0 6px 6px; } .amtbox span { font-size: 26px; }
 .amtbox input.amount { width: 100%; max-width: none; height: 66px; min-height: 0; font-size: 48px; text-align: left; } .amtbox input.amount.l { font-size: 38px; } .amtbox input.amount.xl { font-size: 30px; }
-.slot { height: 56px; overflow: hidden; border-top: 1px solid var(--line-soft); } .slot .enlaces { border-top: 0; } .slot .enlace { height: 56px; min-height: 0; } .slot .hints { flex-wrap: wrap; height: 56px; overflow: hidden; padding: 8px 14px 10px; row-gap: 20px; align-content: flex-start; } .slot .hints .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .slot .hints.hidden, .slot.hidden { display: none; } .slot .en-t { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; } .slot .en-t small { flex-basis: auto; overflow: hidden; text-overflow: ellipsis; }
-.hint-l { line-height: 40px; }
 .enlaces button.enlace { min-height: 58px; }
 .line.two .drop + .drop { flex: 0 0 132px; width: 132px; }
 .ops { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; } .op { appearance: none; border: 1px solid var(--line-soft); background: var(--card); color: var(--accent); border-radius: 16px; min-height: 66px; padding: 9px 4px 8px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; line-height: 1.15; cursor: pointer; } .op svg { width: 20px; height: 20px; }
@@ -573,7 +565,7 @@ body[data-sec=more] { --sec: #87580c; --sec-soft: #fbeacb; --wash-1: #fbdfae; --
 }
 body { background: radial-gradient(420px 300px at 100% -40px, var(--wash-1), rgba(0, 0, 0, 0)), radial-gradient(380px 260px at -40px 20px, var(--wash-2), rgba(0, 0, 0, 0)), var(--bg); background-repeat: no-repeat; }
 header.top { border-bottom-color: transparent; transition: background-color .2s; } body:not(.bajo) header.top { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.tab.on { color: var(--sec); background: var(--sec-soft); } header.top .kicker { color: var(--text); opacity: .78; }
+.tab.on { color: var(--sec); background: var(--sec-soft); }
 h2.sec { color: var(--text); opacity: .8; }
 
 /* La cifra principal de cada pantalla va en el mismo panel de color, con las olas de Inicio */
@@ -614,8 +606,8 @@ h3.sub { color: var(--text); font-size: 15.5px; font-weight: 800; margin: 18px 0
 
 /* El día (o el mes) contiene a sus filas: una sola caja, encabezado en banda y contenido con sangría */
 .day { margin: 0 0 12px; background: var(--card); border: 1px solid var(--line-soft); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
-.day-h { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 12px; min-height: 60px; padding: 8px 14px 8px 16px; border-top: 0; background: var(--band); } .day-h.fija { grid-template-columns: minmax(0, 1fr) auto; min-height: 46px; cursor: default; }
-.day-h:focus-visible { outline-offset: -3px; } .day-d { font-size: 17px; font-weight: 800; letter-spacing: -.015em; line-height: 1.25; } .day-h small { display: block; justify-self: start; min-width: 0; padding: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; letter-spacing: 0; }
+.day-h { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 12px; min-height: 48px; padding: 6px 14px 6px 16px; border-top: 0; background: var(--band); } .day-h.fija { grid-template-columns: minmax(0, 1fr) auto; min-height: 46px; cursor: default; }
+.day-h:focus-visible { outline-offset: -3px; } .day-d { font-size: 17px; font-weight: 800; letter-spacing: -.015em; line-height: 1.25; } .day-d { display: flex; align-items: center; gap: 8px; } .day-d .l1 { flex: none; } .day-h small { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--card); color: var(--muted); font-size: 12px; line-height: 18px; font-weight: 650; text-align: center; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .day-h strong { min-width: 0; font-size: 17px; font-weight: 800; letter-spacing: -.015em; } .day-h > svg { transform: rotate(90deg); } .day-h.open > svg { transform: rotate(-90deg); }
 .day .txlist { padding: 4px 16px 6px 20px; } .day .txlist .tx + .tx { border-top: 1px solid var(--line-soft); } .day .tile { width: 34px; height: 34px; border-radius: 11px; } .day .tile svg { width: 17px; height: 17px; }
 .day .tx { gap: 12px; min-height: 56px; } .tx-t { font-weight: 600; } .tx-a { font-weight: 650; } .mt { font-weight: 650; } .amt { font-weight: 700; }
@@ -649,3 +641,19 @@ button.mini { all: unset; box-sizing: border-box; display: flex; justify-content
 .fold-b .detalle { margin-top: 12px; }
 .pick small { flex: none; }
 .budget-h .queda { text-align: right; line-height: 1.25; } .budget-h .queda small { display: block; margin: 0; font-size: 12.5px; font-weight: 500; }
+.found h2.sec { margin: 0; } .sec-h .btn.link { flex: none; min-height: 44px; margin: -12px 0; font-size: 15px; }
+
+/* Sugerencias: flotan bajo la descripción solo mientras se escribe; no ocupan lugar en el formulario */
+.conlista { position: relative; }
+.sugs { position: absolute; top: 60px; left: 6px; right: 6px; z-index: 5; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .4); overflow: hidden; }
+.sug-i { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; height: 46px; padding: 0 12px 0 8px; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; } .sug-i .l1 { flex: 1; } .sug-i small { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; color: var(--muted); } .sug-i.hidden, .sugs.hidden { display: none; }
+.sug-i:active, .sug-i.on { background: var(--accent-soft); }
+
+/* Renglón de opciones de Registrar: los botones, o la cuota que se está pagando */
+.opciones { display: flex; gap: 8px; margin: 12px 0 0; } .opciones:empty { display: none; } .opciones > .ops { flex: 1; min-width: 0; } .opciones > .enlace { flex: 3; width: auto; min-width: 0; min-height: 66px; border-radius: 16px; } .opciones .en-t { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; } .opciones .en-t small { flex-basis: auto; overflow: hidden; text-overflow: ellipsis; }
+
+/* Periodo personalizado */
+.fechas { padding-top: 10px; } .fechas .btn.block { margin: 0; }
+
+/* Acción secundaria de una cabecera: se lee, pero no compite */
+.btn.discreto { min-height: 44px; padding: 8px 4px 8px 12px; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 15px; font-weight: 650; }
