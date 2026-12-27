@@ -8,6 +8,7 @@ export const TYPES = {
   lend: { label: 'Préstamo dado', sign: -1, counted: false },     // dinero que prestaste (no es gasto)
   reimburse: { label: 'Te devolvieron', sign: 1, counted: false }, // cobro de una división o préstamo (no es ingreso)
   repay: { label: 'Pagaste una deuda', sign: -1, counted: false },
+  borrow: { label: 'Préstamo recibido', sign: 1, counted: false }, // dinero que te prestó un banco (no es ingreso)
 };
 
 export const PALETTE = ['#2a9d8f', '#e76f51', '#f4a261', '#e9c46a', '#8ab17d', '#5e81ac', '#b5838d', '#6d597a', '#ef476f', '#118ab2', '#06a77d', '#c77dff', '#ff8fab', '#9c6644', '#4d908e', '#577590', '#f9844a', '#90be6d'];
@@ -42,6 +43,7 @@ export function upgrade(st) {
   const between = (k, lo, hi, def) => { if (!(typeof s[k] === 'number' && s[k] >= lo && s[k] <= hi)) s[k] = def; };
   between('lockMinutes', 1, 60, 5); between('lockOnHideSeconds', 0, 3600, 60); between('backupEveryDays', 1, 90, 7);
   if (s.usdRate != null) between('usdRate', 0.5, 50, null);
+  if (s.period != null && !['week', 'month', 'year'].includes(s.period)) delete s.period;
   if (s.lastBackupAt && Number.isNaN(Date.parse(s.lastBackupAt))) s.lastBackupAt = null;
   return st;
 }
@@ -57,7 +59,7 @@ const limitOk = v => !!v && typeof v === 'object' && !Array.isArray(v) && months
 export function legible(kind, x) {
   if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || !DATE.test(x.date) || !amountOk(x.amount) || !textOrNone(x.note) || !textOrNone(x.createdAt)) return false;
   if (kind === 'debts') return typeof x.person === 'string' && !!x.person.trim() && (x.payments == null || (Array.isArray(x.payments) && x.payments.every(p => p && amountOk(p.amount))));
-  return Object.prototype.hasOwnProperty.call(TYPES, x.type) && (x.split == null || amountOk(x.split.mine)) && (x.toAmount == null || amountOk(x.toAmount));
+  return Object.prototype.hasOwnProperty.call(TYPES, x.type) && (x.split == null || amountOk(x.split.mine)) && (x.toAmount == null || amountOk(x.toAmount)) && (x.capital == null || amountOk(x.capital));
 }
 // Revisa un archivo entero antes de reemplazar los datos. Devuelve qué está mal, o null si todo se puede usar.
 // Solo rechaza lo que la app no podría mostrar: un respaldo con un detalle raro es mejor que ninguno.
@@ -73,7 +75,7 @@ export function problemIn(st) {
   if (!st.accounts.every(a => named(a) && optional(a.initial) && (a.holdings == null || (Array.isArray(a.holdings) && a.holdings.every(x => named(x) && optional(x.value) && optional(x.invested)))))) return 'hay cuentas que no se pueden leer';
   if (!st.categories.every(c => named(c) && ['expense', 'income'].includes(c.type))) return 'hay categorías que no se pueden leer';
   if (!list('recurring').every(r => named(r) && amountOk(r.amount))) return 'hay gastos fijos que no se pueden leer';
-  if (!list('plans').every(p => named(p) && Number.isInteger(p.n) && p.n >= 1 && p.n <= 600 && amountOk(p.per) && optional(p.lastPer) && DATE.test(p.firstDate))) return 'hay cuotas que no se pueden leer';
+  if (!list('plans').every(p => named(p) && Number.isInteger(p.n) && p.n >= 1 && p.n <= 600 && amountOk(p.per) && optional(p.lastPer) && optional(p.principal) && DATE.test(p.firstDate))) return 'hay cuotas que no se pueden leer';
   if (!list('goals').every(g => named(g) && amountOk(g.target) && textOrNone(g.deadline) && (g.entries == null || (Array.isArray(g.entries) && g.entries.every(e => e && amountOk(e.amount) && DATE.test(e.date)))))) return 'hay metas que no se pueden leer';
   if (!list('people').every(p => named(p) && textOrNone(p.phone))) return 'hay personas que no se pueden leer';
   if (Object.values(st.budgets || {}).some(v => !optional(v) && !limitOk(v))) return 'hay presupuestos que no se pueden leer';
@@ -101,7 +103,8 @@ export function ensureAccount(st, name) {
 }
 
 // Lo que cuenta como gasto tuyo: si dividiste, solo tu parte.
-export function countedAmount(t) { return t.split ? t.split.mine : t.amount; }
+// En la cuota de un préstamo recibido en una de tus cuentas, `capital` es dinero que devuelves: tampoco es gasto.
+export function countedAmount(t) { return t.split ? t.split.mine : Math.max(0, t.amount - (t.capital || 0)); }
 
 // ---------- Monedas: cuentas en soles (PEN) o dólares (USD) ----------
 // Cada movimiento está en la moneda de su cuenta. Los totales y reportes se muestran en soles
@@ -123,26 +126,53 @@ export function accountBalances(st) {
   return bal;
 }
 
-export function monthTotals(st, mk) {
-  let exp = 0, inc = 0; const byCat = {};
-  for (const t of st.txns) {
-    if (monthKey(t.date) !== mk) continue;
-    if (t.type === 'expense') { const a = toPEN(st, t, countedAmount(t)); exp += a; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + a; }
-    else if (t.type === 'income') { inc += toPEN(st, t, t.amount); }
-  }
-  return { exp, inc, byCat };
+// ---------- Periodos ----------
+// Un periodo es { kind, from, to }: semana (lunes a domingo), mes, año o unas fechas elegidas. Inicio, Reportes y Buscar usan el mismo.
+export const PERIODS = { week: 'Semana', month: 'Mes', year: 'Año', custom: 'Fechas' };
+const lastDay = mk => `${mk}-${String(daysInMonth(mk)).padStart(2, '0')}`;
+export const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
+export function periodOf(kind, ref = today(), to = null) {
+  if (kind === 'week') { const d = (new Date(ref + 'T12:00').getDay() + 6) % 7, from = addDays(ref, -d); return { kind, from, to: addDays(from, 6) }; }
+  if (kind === 'year') return { kind, from: `${ref.slice(0, 4)}-01-01`, to: `${ref.slice(0, 4)}-12-31` };
+  if (kind === 'custom') return ref <= to ? { kind, from: ref, to } : { kind, from: to, to: ref };
+  return { kind: 'month', from: `${monthKey(ref)}-01`, to: lastDay(monthKey(ref)) };
 }
-
-// ¿Mejor o peor que el mes anterior? El mes en curso se compara hasta el mismo día, para no enfrentar 10 días con 30.
+export function shiftPeriod(p, n) {
+  if (p.kind === 'month') return periodOf('month', shiftMonth(monthKey(p.from), n) + '-01');
+  if (p.kind === 'year') return periodOf('year', `${String(Number(p.from.slice(0, 4)) + n).padStart(4, '0')}-01-01`);
+  const len = p.kind === 'week' ? 7 : daysBetween(p.from, p.to) + 1; return { kind: p.kind, from: addDays(p.from, n * len), to: addDays(p.to, n * len) };
+}
+export const inPeriod = (p, date) => date >= p.from && date <= p.to;
+// Gastos (solo tu parte) e ingresos de un periodo, en soles. `f` limita a una categoría o a una cuenta; un ingreso no entra al filtrar por categoría de gasto.
+export function totals(st, p, f = {}) {
+  let exp = 0, inc = 0, n = 0; const byCat = {};
+  for (const t of st.txns) {
+    if (!inPeriod(p, t.date) || (f.cat && t.categoryId !== f.cat) || (f.acc && t.accountId !== f.acc)) continue;
+    if (t.type === 'expense') { const a = toPEN(st, t, countedAmount(t)); exp += a; n++; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + a; }
+    else if (t.type === 'income') { inc += toPEN(st, t, t.amount); n++; }
+  }
+  return { exp, inc, byCat, n };
+}
+export const monthTotals = (st, mk) => totals(st, periodOf('month', mk + '-01'));
+// Contra el periodo anterior. El que está en curso se compara hasta el mismo día, para no enfrentar 10 días con 30.
 // `why` es la categoría que más explica la diferencia, si va en el mismo sentido.
-export function compareMonth(st, mk, ref = today()) {
-  const pm = shiftMonth(mk, -1), running = mk === monthKey(ref); const day = running ? ref.slice(8) : '31';
-  const now = {}, before = {}; let a = 0, b = 0;
-  for (const t of st.txns) { if (t.type !== 'expense' || t.date.slice(8) > day) continue; const m = monthKey(t.date); if (m !== mk && m !== pm) continue;
-    const v = toPEN(st, t, countedAmount(t)); if (m === mk) { a += v; now[t.categoryId] = (now[t.categoryId] || 0) + v; } else { b += v; before[t.categoryId] = (before[t.categoryId] || 0) + v; } }
-  const diff = a - b; let why = null;
-  for (const id of new Set([...Object.keys(now), ...Object.keys(before)])) { const d = (now[id] || 0) - (before[id] || 0); if (Math.sign(d) === Math.sign(diff) && (!why || Math.abs(d) > Math.abs(why.diff))) why = { id, diff: d }; }
-  return { prev: pm, running, before: b, diff, same: b > 0 && Math.abs(diff) < b * 0.03, why };
+export function comparePeriod(st, p, f = {}, ref = today()) {
+  const prev = shiftPeriod(p, -1), running = inPeriod(p, ref) && ref < p.to; let cut = prev.to;
+  if (running) { // mismo punto del periodo anterior: en un año, el mismo mes y día
+    if (p.kind === 'year') { const mk = `${prev.from.slice(0, 4)}-${ref.slice(5, 7)}`; cut = `${mk}-${String(Math.min(Number(ref.slice(8)), daysInMonth(mk))).padStart(2, '0')}`; }
+    else cut = addDays(prev.from, daysBetween(p.from, ref)); if (cut > prev.to) cut = prev.to; }
+  const now = totals(st, { from: p.from, to: running ? ref : p.to }, f), old = totals(st, { from: prev.from, to: cut }, f); const diff = now.exp - old.exp; let why = null;
+  for (const id of new Set([...Object.keys(now.byCat), ...Object.keys(old.byCat)])) { const d = (now.byCat[id] || 0) - (old.byCat[id] || 0); if (Math.sign(d) === Math.sign(diff) && (!why || Math.abs(d) > Math.abs(why.diff))) why = { id, diff: d }; }
+  return { prev, running, cut, before: old.exp, diff, same: old.exp > 0 && Math.abs(diff) < old.exp * 0.03, why };
+}
+// Las barras de Reportes: los seis últimos periodos iguales; en un año, sus meses; en unas fechas elegidas, sus días, semanas o meses.
+export function periodBars(p, end = p) {
+  if (p.kind === 'year') return Array.from({ length: 12 }, (_, i) => periodOf('month', `${p.from.slice(0, 4)}-${String(i + 1).padStart(2, '0')}-01`));
+  if (p.kind !== 'custom') return Array.from({ length: 6 }, (_, i) => shiftPeriod(end, i - 5));
+  const n = daysBetween(p.from, p.to) + 1, out = []; const cut = x => ({ ...x, from: x.from < p.from ? p.from : x.from, to: x.to > p.to ? p.to : x.to });
+  if (n <= 10) for (let i = 0; i < n; i++) { const d = addDays(p.from, i); out.push({ kind: 'day', from: d, to: d }); }
+  else { let x = periodOf(n <= 70 ? 'week' : n <= 370 ? 'month' : 'year', p.from); while (x.from <= p.to && out.length < 24) { out.push(cut(x)); x = shiftPeriod(x, 1); } }
+  return out;
 }
 
 // ---------- Topes ----------
@@ -206,6 +236,14 @@ export function peopleBalances(st) {
   return [...m.values()].sort((a, b) => (b.owedToMe - b.iOwe) - (a.owedToMe - a.iOwe));
 }
 
+// Lo que falta con cada persona, en una sola cifra: sus deudas y sus cuotas. net > 0 = te debe.
+export function peopleTotals(st) {
+  const m = new Map(peopleList(st).map(p => [norm(p.name), { name: p.name, phone: p.phone, debts: 0, plans: 0, nPlans: 0 }])); const at = name => { const k = norm(name); if (!m.has(k)) m.set(k, { name, phone: phoneOf(st, name), debts: 0, plans: 0, nPlans: 0 }); return m.get(k); };
+  for (const b of peopleBalances(st)) at(b.person).debts = b.owedToMe - b.iOwe;
+  for (const pl of st.plans || []) if (pl.withKind === 'person' && pl.person) { const left = planRemaining(pl); if (left) { const e = at(pl.person); e.plans += pl.dir === 'receive' ? left : -left; e.nPlans++; } }
+  return [...m.values()].map(e => ({ ...e, net: e.debts + e.plans })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name, 'es'));
+}
+
 // ---------- Personas ----------
 // st.people es la libreta: { id, name, phone?, hidden? }. Las deudas y cuotas siguen guardando el nombre (así también las escribe
 // Claude desde el chat); la libreta se une por nombre, sin mayúsculas ni tildes. Quien ya tiene una deuda o cuota aparece aunque no esté anotado.
@@ -244,6 +282,22 @@ export function forgetPerson(st, name) {
 }
 
 // ---------- Gastos fijos: solo como sugerencias que confirmas ----------
+// Marca un gasto fijo como pagado ese mes. `txnId` dice con qué movimiento, para devolverlo a pendiente si ese movimiento se borra.
+export function payRecurring(r, month, txnId) { if (!(r.done ||= []).includes(month)) r.done.push(month); if (txnId) (r.paidWith ||= {})[month] = txnId; }
+export function unpayTxn(st, t) {
+  for (const pl of st.plans) for (const [i, x] of Object.entries(pl.paid || {})) if (x?.txnId === t.id) delete pl.paid[i];
+  let hit = false; for (const r of st.recurring) for (const [m, id] of Object.entries(r.paidWith || {})) if (id === t.id) { hit = true; delete r.paidWith[m]; r.done = (r.done || []).filter(x => x !== m); }
+  if (!hit && t.source === 'fijo') { const r = st.recurring.find(x => norm(x.name) === norm(t.note)), m = monthKey(t.date); if (r?.done?.includes(m)) r.done = r.done.filter(x => x !== m); } // los de antes no guardaban cuál fue
+}
+// ¿Ya está anotado con otro nombre? Un gasto suelto de fechas cercanas con el mismo monto, o uno parecido con una palabra en común.
+// Solo propone: quien decide si es el mismo pago es la persona.
+export function maybePaid(st, { name, amount, date, type = 'expense', cur = 'PEN' }, ref = today()) {
+  const used = new Set(st.plans.flatMap(pl => Object.values(pl.paid || {}).map(x => x?.txnId)).concat(st.recurring.flatMap(r => Object.values(r.paidWith || {}))).filter(Boolean));
+  const words = x => new Set(norm(x).split(/[^a-z0-9ñ]+/).filter(w => w.length > 3)); const mine = words(name); const from = addDays(date, -20), to = ref > addDays(date, 25) ? addDays(date, 25) : ref;
+  const list = st.txns.filter(t => t.type === type && !used.has(t.id) && t.source !== 'fijo' && t.source !== 'cuotas' && t.date >= from && t.date <= to && accCur(st, t.accountId) === cur).map(t => {
+    const near = Math.abs(t.amount - amount) <= amount * 0.15, common = [...words(t.note)].some(w => mine.has(w)); return { t, score: (t.amount === amount ? 2 : 0) + (common && near ? 3 : 0) }; }).filter(x => x.score);
+  return list.sort((a, b) => b.score - a.score || Math.abs(daysBetween(date, a.t.date)) - Math.abs(daysBetween(date, b.t.date)))[0]?.t || null;
+}
 export function recurringDue(st, ref = today()) {
   const mk = monthKey(ref); const day = Number(ref.slice(8, 10));
   const out = [];
@@ -450,7 +504,7 @@ export function pendingFor(st, note, type, date) {
   for (const r of st.recurring || []) if (!r.paused && named(r.name)) { const late = recurringDue(st, date).find(d => d.r === r); if (late) return { rec: r.id, month: late.month }; if (free(r, mk)) return { rec: r.id, month: mk }; }
   return null;
 }
-export function planLabel(pl) { return pl.withKind === 'card' ? pl.name : `${pl.name} · ${pl.person}`; }
+export function planLabel(pl) { return pl.withKind === 'card' || !pl.person ? pl.name : `${pl.name} · ${pl.person}`; }
 // Cuotas pendientes que ya tocan (o tocan en 3 días): la más antigua sin pagar de cada plan
 export function cuotasDue(st, ref = today()) {
   const lim = addDays(ref, 3); const out = [];
@@ -480,9 +534,32 @@ export function payCuota(st, pl, i, { amount, accountId, date }) {
   const extra = { note: pl.name, source: 'cuotas', ...(pl.withKind === 'person' ? { person: pl.person } : {}) }; // qué cuota es se ve en Cuotas
   let t;
   if (pl.dir === 'receive') t = addTxn(st, { type: 'reimburse', amount, date, accountId: acc, ...extra });
-  else t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, ...extra, ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) });
+  else { const capital = loanCapital(pl, i, amount); t = addTxn(st, { type: 'expense', amount, date, accountId: acc, categoryId: pl.categoryId, ...extra, ...(capital ? { capital } : {}), ...(accCur(st, acc) === 'USD' ? { rate: usdRate(st) } : {}) }); }
   (pl.paid ||= {})[i] = { date, txnId: t.id }; return t;
 }
+
+// ---------- Préstamos ----------
+// Un préstamo es un plan con withKind 'loan': { principal (lo que te prestaron), n, per (cuota completa), lender, counts: 'all' | 'interest' }.
+// Con el monto, la cuota y el número de cuotas se halla la tasa mensual que las iguala: incluye intereses, seguros y comisiones (por eso es costo total, TCEA).
+export const isLoan = pl => pl.withKind === 'loan';
+const present = (i, per, n) => (i < 1e-9 ? per * n : per * (1 - (1 + i) ** -n) / i);
+export function loanRate(principal, per, n) { // null: las cuotas no alcanzan a devolver el préstamo
+  if (!(principal > 0 && per > 0 && n >= 1) || per * n < principal) return null; if (per * n === principal) return 0;
+  let lo = 0, hi = 1; while (present(hi, per, n) > principal && hi < 1e6) hi *= 2;
+  for (let k = 0; k < 200; k++) { const mid = (lo + hi) / 2; present(mid, per, n) > principal ? lo = mid : hi = mid; } return (lo + hi) / 2;
+}
+export const yearly = i => (1 + i) ** 12 - 1; // tasa mensual a efectiva anual
+export function loanPer(principal, tea, n) { const i = (1 + tea) ** (1 / 12) - 1; return Math.round(i < 1e-9 ? principal / n : principal * i / (1 - (1 + i) ** -n)); }
+// Cada cuota separada en costo (intereses y cargos) y capital, con el capital que falta después de pagarla. Todo en céntimos: el capital suma exacto lo prestado.
+export function loanTable(pl) {
+  const i = loanRate(pl.principal, pl.per, pl.n) || 0; let left = pl.principal; const out = [];
+  for (let k = 0; k < pl.n; k++) { let cost = Math.min(pl.per, Math.round(left * i)); let capital = pl.per - cost; if (k === pl.n - 1 || capital > left) { capital = left; cost = Math.max(0, pl.per - capital); } left -= capital; out.push({ i: k, cost, capital, left }); }
+  return out;
+}
+export const loanLeft = pl => loanTable(pl).filter(c => !(pl.paid || {})[c.i]).reduce((s, c) => s + c.capital, 0);
+export const loansLeft = st => (st.plans || []).filter(isLoan).reduce((s, pl) => s + loanLeft(pl), 0);
+// Parte de una cuota que no es gasto: solo si el dinero del préstamo entró a una de tus cuentas y lo que compraste con él ya se contó
+export const loanCapital = (pl, i, amount) => (isLoan(pl) && pl.counts === 'interest' ? Math.min(amount, Math.max(0, amount - loanTable(pl)[i].cost)) : 0);
 
 // ---------- Metas de ahorro ----------
 // goal: { id, name, target, deadline?, accountId? (si el ahorro está en una cuenta), entries: [{date, amount}] }

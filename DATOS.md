@@ -28,15 +28,16 @@ solo con su nombre y su saldo.
 ```
 v                  1
 settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt,
-                     seenAlerts?: avisos de tope ya vistos este mes, splitwiseName?: su nombre en Splitwise, ... }
+                     seenAlerts?: avisos de presupuesto ya vistos este mes, period?: "week" | "month" | "year" (cómo prefiere ver Inicio y Reportes),
+                     daysClosed?: true si ve los días cerrados, splitwiseName?: su nombre en Splitwise, ... }
 accounts[]         cuentas
 categories[]       categorías
 txns[]             movimientos
 debts[]            deudas con personas
-budgets            { <categoryId>: tope de cada mes }  (ver Tope)
+budgets            { <categoryId>: presupuesto de cada mes }  (ver Presupuesto)
 recurring[]        gastos fijos (solo sugerencias que él confirma)
 dismissedRecurring[]
-plans[]            compras en cuotas (con banco o con personas)
+plans[]            compras en cuotas (con banco o con personas) y préstamos
 goals[]            metas de ahorro
 people[]           libreta de personas con las que divide
 lock               solo en modo Claude: { kind, salt, iter, hash } del PIN (PBKDF2-SHA256). Nunca se exporta.
@@ -61,6 +62,7 @@ En una tarjeta, un saldo negativo es deuda.
   toAccountId?, toAmount?,      // transferencias (toAmount si cambia de moneda)
   rate?,                        // tipo de cambio usado en cuentas en dólares
   split?: { mine, people: [{ person, amount }] },  // gasto dividido: mine es lo suyo
+  capital?,                     // cuota de un préstamo que entró a una cuenta: esta parte devuelve lo prestado y no es gasto
   source?, batch?,
   person? }                     // con quién fue: préstamos, devoluciones y cuotas con una persona
 ```
@@ -68,25 +70,26 @@ En una tarjeta, un saldo negativo es deuda.
 
 | type | Qué es | ¿Cuenta como gasto o ingreso? |
 |---|---|---|
-| `expense` | Gasto | Gasto (si hay `split`, solo `split.mine`) |
+| `expense` | Gasto | Gasto (si hay `split`, solo `split.mine`; si hay `capital`, `amount` − `capital`) |
 | `income` | Ingreso | Ingreso |
 | `transfer` | Entre sus cuentas (`accountId` → `toAccountId`) | No |
 | `lend` | Le prestó dinero a alguien | No |
 | `reimburse` | Le devolvieron dinero | No |
 | `repay` | Pagó una deuda suya | No |
+| `borrow` | Le entró el dinero de un préstamo | No |
 
-### Tope de una categoría (`budgets`)
+### Presupuesto de una categoría (`budgets`)
 ```
 { from: { "<AAAA-MM>": céntimos },    // desde ese mes en adelante, hasta la siguiente marca
   only: { "<AAAA-MM>": céntimos } }   // solo ese mes; el siguiente vuelve a lo que diga from
 ```
-**Tope de un mes M:** `only[M]` si existe; si no, el `from` del último mes que sea M o anterior; si no hay ninguno, ese mes no tiene tope.
-`0` es "sin tope". Ejemplo: `{ "from": { "2027-01": 50000 }, "only": { "2027-02": 80000 } }` es S/ 500 desde enero, salvo febrero, con S/ 800.
+**Presupuesto de un mes M:** `only[M]` si existe; si no, el `from` del último mes que sea M o anterior; si no hay ninguno, ese mes no tiene presupuesto.
+`0` es "sin presupuesto". Ejemplo: `{ "from": { "2027-01": 50000 }, "only": { "2027-02": 80000 } }` es S/ 500 desde enero, salvo febrero, con S/ 800.
 
 Para cambiarlo desde el chat, `merge` solo de la marca nueva, sin tocar las demás:
 `{ "budgets": { "<categoryId>": { "from": { "2027-03": 45000 } } } }`. Los meses anteriores conservan el suyo.
 Si se cambia "desde" un mes que tiene marca en `only`, borrar también esa marca (`{ "__delete__": true }`).
-Hasta la 2.6 cada tope era un número suelto. La app lo sigue leyendo y al guardar lo pasa a este formato; no escribirlo así.
+Hasta la 2.6 cada presupuesto era un número suelto. La app lo sigue leyendo y al guardar lo pasa a este formato; no escribirlo así.
 
 ### Persona
 ```
@@ -111,7 +114,24 @@ En taxi y pasajes, `Taxi <origen> a <destino>`: con eso la app propone los lugar
 La compra no es un movimiento: cada cuota pagada sí. Pagar una cuota son dos escrituras: el movimiento (`note` = `name` del plan,
 `source: "cuotas"`, `person` si es con alguien; `expense` si él paga, o `reimburse` sin categoría si le pagan a él) y
 `plans[].paid["<i>"] = { date, txnId }` en la configuración. Sin la segunda, la cuota seguiría apareciendo en Avisos.
-Igual con un gasto fijo: el movimiento lleva `source: "fijo"` y el mes (`"AAAA-MM"`) se agrega a `recurring[].done`.
+Igual con un gasto fijo: el movimiento lleva `source: "fijo"`, el mes (`"AAAA-MM"`) se agrega a `recurring[].done` y
+`recurring[].paidWith["AAAA-MM"]` = id del movimiento, para que borrarlo lo devuelva a pendiente.
+**Antes de registrar un pago pendiente, buscar si ya está anotado con otro nombre** (mismo monto, fechas cercanas). Si está, no crear otro movimiento:
+solo marcar la cuota o el mes con el id del que ya existe.
+
+### Préstamo (`plans[]` con `withKind: "loan"`)
+```
+{ id, dir: "pay", withKind: "loan", name, lender?, principal, n, per, firstDate, categoryId,
+  counts: "all" | "interest", txnId?, paid, createdAt }
+```
+`principal` es lo prestado y `per` la cuota completa del cronograma, con seguros y comisiones, en soles. La app halla la tasa mensual que iguala
+`principal` con las `n` cuotas (`loanRate`) y con ella separa cada cuota en capital e intereses (`loanTable`): es una estimación, y los intereses
+incluyen seguros y comisiones. Lo que se debe hoy es el capital de las cuotas sin pagar (`loanLeft`), y eso es lo que resta del patrimonio.
+- `counts: "all"`: el dinero no entró a sus cuentas (pagó una compra o ya lo venía pagando). Cada cuota completa es gasto.
+- `counts: "interest"`: entró a una cuenta con un movimiento `borrow` (`txnId`). Cada cuota es un `expense` por el total con `capital` = su parte de capital:
+  solo los intereses cuentan como gasto.
+
+No calcula cuotas variables, períodos de gracia, pagos adelantados, mora ni préstamos en dólares.
 
 ### Deuda con una persona
 ```

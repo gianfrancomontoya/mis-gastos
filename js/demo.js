@@ -22,6 +22,7 @@ export function demoState() {
   // Un tope pasado, uno justo en el límite y uno con espacio
   const mk0 = monthKey(t0), gastado = n => st.txns.filter(t => t.type === 'expense' && t.categoryId === C(n) && monthKey(t.date) === mk0).reduce((a, t) => a + (t.split ? t.split.mine : t.amount), 0);
   addTxn(st, { type: 'expense', amount: 5000, date: t0, accountId: yape.id, categoryId: C('Servicios'), note: 'Recibo de luz', source: 'demo' });
+  addTxn(st, { type: 'expense', amount: 9900, date: addDays(t0, -1), accountId: deb.id, categoryId: C('Servicios'), note: 'Recibo del wifi', source: 'demo' });
   // Y los tres casos de un tope que cambia: solo un mes, desde un mes y un mes pasado con el suyo
   const mes = n => shiftMonth(mk0, n), tope = (n, from, only = {}) => { st.budgets[C(n)] = { from, only }; };
   tope('Restaurante', { [mes(-2)]: 60000, [mk0]: Math.max(1000, gastado('Restaurante') - 2450) }, { [mes(1)]: 70000 });
@@ -35,6 +36,8 @@ export function demoState() {
     ...['Ana', 'Luis'].map(person => ({ id: uid(), person, direction: 'owed_to_me', amount: 3000, date: t0, note: cena.note, txnId: cena.id, payments: [] })));
   st.plans.push({ id: uid(), dir: 'pay', withKind: 'card', accountId: visa.id, name: 'Laptop', n: 12, per: 50417, firstDate: `${shiftMonth(monthKey(t0), -5)}-28`, categoryId: C('Casa'), paid: { 0: { before: true }, 1: { before: true }, 2: { before: true }, 3: { before: true }, 4: { before: true } } },
     { id: uid(), dir: 'pay', withKind: 'person', person: 'Rosa', name: 'Celular', n: 6, per: 15000, firstDate: addDays(t0, -2), categoryId: C('Comunicaciones'), paid: {} });
+  // Un préstamo en marcha, y un pago de internet anotado con otro nombre: el aviso debe preguntar si es el mismo
+  st.plans.push({ id: uid(), dir: 'pay', withKind: 'loan', name: 'Préstamo personal', lender: 'Banco inventado', principal: 1000000, n: 24, per: 54000, counts: 'all', firstDate: `${shiftMonth(monthKey(t0), -6)}-10`, categoryId: C('Otros'), paid: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i, { before: true }])), createdAt: new Date().toISOString() });
   st.goals.push({ id: uid(), name: 'Fondo de emergencia', target: 1000000, deadline: `${shiftMonth(monthKey(t0), 8)}-28`, entries: [{ date: t0, amount: 230000 }] });
   st.recurring.push({ id: uid(), name: 'Internet', amount: 9900, categoryId: C('Servicios'), accountId: deb.id, day: Math.max(1, Number(t0.slice(8)) - 1), startMonth: monthKey(t0), done: [], skipped: [] });
   st.accounts.push({ id: uid(), name: 'Acciones', kind: 'invest', currency: 'USD', initial: 0, color: '#6d597a',

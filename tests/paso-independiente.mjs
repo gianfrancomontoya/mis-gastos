@@ -20,7 +20,7 @@ await a.escribe('PIN', '739204'); await a.toca('Abrir'); await a.hasta(() => a.b
 const { unlockVault, decryptJson } = await import(pathToFileURL(path.join(RAIZ, 'js/crypto.js')).href);
 const st = await decryptJson(await unlockVault('739204', await get('meta')), await get('vault'));
 // Recorre las pestañas y registra algo nuevo sin Claude
-const vistas = []; for (const t of ['Inicio', 'Divisiones', 'Reportes', 'Más']) { await a.toca(t); vistas.push([t, a.pantalla().length > 80]); }
+const vistas = []; for (const t of ['Inicio', 'Deudas', 'Reportes', 'Más']) { await a.toca(t); vistas.push([t, a.pantalla().length > 80]); }
 await a.toca('Ajustes'); await a.toca(/^Pegar desde/); await a.escribe('| gasto |', 'hoy | gasto | 12.30 | Taxi | Yape | prueba sin Claude'); await a.toca('Revisar'); await a.toca('Guardar 1'); await espera(200);
 const st2 = await decryptJson(await unlockVault('739204', await get('meta')), await get('vault'));
 fs.writeFileSync(path.join(dir, `solo-${archivo}`), JSON.stringify({ st, vistas, nuevos: st2.txns.length - st.txns.length, ultimo: st2.txns.at(-1), crudo, red: [...primera.red, ...a.red], errores: [...primera.errores, ...a.errores], hayClaude: 'claude' in globalThis }));

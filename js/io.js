@@ -1,6 +1,6 @@
 // Importación (Monefy, texto de Claude) y exportación CSV.
 import { parseAmount, validIso, today, addDays, norm, isoDate } from './util.js';
-import { findCategory, findAccount, ensureCategory, ensureAccount, addTxn, byId, looksLikeNumber, rememberPerson } from './model.js';
+import { findCategory, findAccount, ensureCategory, ensureAccount, addTxn, byId, countedAmount, looksLikeNumber, rememberPerson } from './model.js';
 import { uid } from './util.js';
 
 export function parseCsv(text) {
@@ -216,12 +216,12 @@ function cell(v) {
 }
 export function exportCsv(st) {
   const L = [['fecha', 'tipo', 'cuenta', 'cuenta_destino', 'categoria', 'monto', 'moneda', 'mi_parte', 'monto_recibido', 'nota', 'persona'].join(',')];
-  const TL = { expense: 'gasto', income: 'ingreso', transfer: 'transferencia', lend: 'prestamo_dado', reimburse: 'te_devolvieron', repay: 'pago_de_deuda' };
+  const TL = { expense: 'gasto', income: 'ingreso', transfer: 'transferencia', lend: 'prestamo_dado', reimburse: 'te_devolvieron', repay: 'pago_de_deuda', borrow: 'prestamo_recibido' };
   const rows = [...st.txns].sort((a, b) => a.date.localeCompare(b.date));
   for (const t of rows) {
     L.push([t.date, TL[t.type], byId(st.accounts, t.accountId)?.name, t.toAccountId ? byId(st.accounts, t.toAccountId)?.name : '',
       t.categoryId ? byId(st.categories, t.categoryId)?.name : '', (t.amount / 100).toFixed(2), byId(st.accounts, t.accountId)?.currency || 'PEN',
-      t.split ? (t.split.mine / 100).toFixed(2) : '', t.toAmount != null ? (t.toAmount / 100).toFixed(2) : '', t.note, t.person].map(cell).join(','));
+      t.split || t.capital ? (countedAmount(t) / 100).toFixed(2) : '', t.toAmount != null ? (t.toAmount / 100).toFixed(2) : '', t.note, t.person].map(cell).join(','));
   }
   return '\uFEFF' + L.join('\r\n') + '\r\n';
 }
