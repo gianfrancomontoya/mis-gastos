@@ -987,7 +987,7 @@ VIEWS.settings = () => ({ title: 'Ajustes', body: [
   h('p', { class: 'muted small center' }, `${NOMBRE} ${APP_VERSION}`)] });
 // Fuera de Claude: qué se ve en la pantalla de inicio. Dentro de Claude, el ícono y el título los pone quien actualiza la app, no la app.
 VIEWS.icons = () => ({ title: 'Ícono y nombre', body: [h('p', { class: 'muted' }, 'Se ven en la pantalla de inicio y antes de escribir el PIN.'),
-  h('div', { class: 'iconos' }, ICONOS.map(([k, n]) => h('button', { type: 'button', class: 'ico' + (k === ICONO ? ' on' : ''), 'aria-label': k === ICONO ? `${n}, en uso` : n, onclick: () => iconSheet(k, n) }, h('img', { src: `icons/${k || 'icon'}-192.png`, alt: '' }), h('span', null, n), h('small', null, k === ICONO ? 'En uso' : '')))),
+  h('div', { class: 'iconos' }, ICONOS.map(([k, n]) => h('button', { type: 'button', class: 'icoapp' + (k === ICONO ? ' on' : ''), 'aria-label': k === ICONO ? `${n}, en uso` : n, onclick: () => iconSheet(k, n) }, h('img', { src: `icons/${k || 'icon'}-192.png`, alt: '' }), h('span', null, n), h('small', null, k === ICONO ? 'En uso' : '')))),
   h('p', { class: 'muted small' }, 'Cambia solo lo que se ve por fuera. Lo que protege tus datos es el PIN.')] });
 const iconLink = k => new URL(k ? `${k}.html` : './', location.href.split(/[?#]/)[0]).href;
 function iconSheet(k, n) {
