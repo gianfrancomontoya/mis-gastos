@@ -5,7 +5,7 @@ export function demoState() {
   const st = newState(); st.settings.usdRate = 3.75; st.settings.balancesSet = true; st.settings.lastBackupAt = new Date().toISOString();
   const [ef, yape, deb] = st.accounts; ef.initial = 480000; yape.initial = 160000; deb.initial = 250000;
   const usd = { id: uid(), name: 'Ahorro dólares', currency: 'USD', initial: 120000, color: '#5e81ac' };
-  const visa = { id: uid(), name: 'Visa Oro', kind: 'credit', initial: -85000, limit: 600000, closeDay: 15, dueDay: 5, color: '#e76f51' };
+  const visa = { id: uid(), name: 'Visa Oro', kind: 'credit', initial: -85000, limit: 600000, closeDay: 15, dueDay: 5, shift: true, color: '#e76f51' };
   st.accounts.push(usd, visa);
   let rnd = 7; const r = () => (rnd = (rnd * 9301 + 49297) % 233280) / 233280;
   const C = n => findCategory(st, n, 'expense').id;
@@ -34,7 +34,7 @@ export function demoState() {
     { id: uid(), person: 'Ana', direction: 'i_owe', amount: 1000, date: addDays(t0, -4), note: 'taxi', categoryId: C('Taxi'), payments: [] },
     { id: uid(), person: 'Luis', direction: 'owed_to_me', amount: 3000, date: addDays(t0, -2), note: 'Cena cumple', payments: [] },
     ...['Ana', 'Luis'].map(person => ({ id: uid(), person, direction: 'owed_to_me', amount: 3000, date: t0, note: cena.note, txnId: cena.id, payments: [] })));
-  st.plans.push({ id: uid(), dir: 'pay', withKind: 'card', accountId: visa.id, name: 'Laptop', n: 12, per: 50417, firstDate: `${shiftMonth(monthKey(t0), -5)}-28`, categoryId: C('Casa'), paid: { 0: { before: true }, 1: { before: true }, 2: { before: true }, 3: { before: true }, 4: { before: true } } },
+  st.plans.push({ id: uid(), dir: 'pay', withKind: 'card', accountId: visa.id, name: 'Laptop', n: 12, per: 50417, firstDate: `${shiftMonth(monthKey(t0), -5)}-05`, categoryId: C('Casa'), paid: { 0: { before: true }, 1: { before: true }, 2: { before: true }, 3: { before: true }, 4: { before: true } } },
     { id: uid(), dir: 'pay', withKind: 'person', person: 'Rosa', name: 'Celular', n: 6, per: 15000, firstDate: addDays(t0, -2), categoryId: C('Comunicaciones'), paid: {} });
   // Un préstamo en marcha, y un pago de internet anotado con otro nombre: el aviso debe preguntar si es el mismo
   st.plans.push({ id: uid(), dir: 'pay', withKind: 'loan', name: 'Préstamo personal', person: 'Banco inventado', principal: 1000000, n: 24, per: 54000, counts: 'all', firstDate: `${shiftMonth(monthKey(t0), -6)}-10`, categoryId: C('Otros'), paid: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i, { before: true }])), createdAt: new Date().toISOString() });

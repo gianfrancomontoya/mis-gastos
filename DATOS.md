@@ -46,8 +46,12 @@ lock               solo en modo Claude: { kind, salt, iter, hash } del PIN (PBKD
 ### Cuenta
 ```
 { id, name, initial, color, currency?: "USD", archived?: true,
-  kind?: undefined (dinero) | "credit" (tarjeta: limit, closeDay, dueDay) | "invest" (inversión) }
+  kind?: undefined (dinero) | "credit" (tarjeta: limit, closeDay, dueDay, shift?, dates?) | "invest" (inversión) }
 ```
+**Fechas de una tarjeta** (desde la 2.10). `closeDay` y `dueDay` son los días habituales. Las fechas reales de cada ciclo salen de `cardCycle` en `js/model.js` y no se guardan:
+- `shift: true` = si el día cae en fin de semana o feriado, el cierre pasa al día hábil anterior y el pago al siguiente. `false` = el día no cambia. Si falta, vale `true` solo cuando el nombre de la cuenta dice Interbank.
+- `dates: { "AAAA-MM": { close?: "AAAA-MM-DD", due?: "AAAA-MM-DD" } }` = correcciones de un ciclo cuando el banco publica otra fecha. La clave es el mes del día de cierre habitual, no el del pago. Se guarda solo lo que difiere de lo calculado.
+- `initialDate`, `initialCycle` e `initialClose` separan lo facturado de lo consumido después, según lo que la persona anotó ese día. No se escriben a mano: al corregir una fecha desde el chat se escribe solo `dates`, y lo facturado y lo del ciclo no cambian.
 Saldo de una cuenta = `initial` + ingresos − gastos ± transferencias (ver `accountBalances` en `js/model.js`).
 En una tarjeta, un saldo negativo es deuda.
 
@@ -113,6 +117,7 @@ En taxi y pasajes, `Taxi <origen> a <destino>`: con eso la app propone los lugar
   person?,                      // si withKind es "person"
   paid: { "<i>": { date, txnId? } }, createdAt }   // i empieza en 0: la cuota 6 de 12 es "5"
 ```
+En una compra con tarjeta, `firstDate` guarda el día de pago habitual (20, no 22): cada cuota se muestra con la fecha real de su mes (`cuotaDate`). Con otro día, ese día se respeta.
 La compra no es un movimiento: cada cuota pagada sí. Pagar una cuota son dos escrituras: el movimiento (`note` = `name` del plan,
 `source: "cuotas"`, `person` si es con alguien; `expense` si él paga, o `reimburse` sin categoría si le pagan a él) y
 `plans[].paid["<i>"] = { date, txnId }` en la configuración. Sin la segunda, la cuota seguiría apareciendo en Avisos.

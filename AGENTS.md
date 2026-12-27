@@ -26,6 +26,7 @@ Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, com
 - Una sola cifra grande por pantalla, y sin párrafos de explicación: eso vive en "Cómo funciona".
 
 - Una función vive en un solo lugar. Claude aparece solo en Reportes (preguntar, en el encabezado) y en Registrar (registrar con palabras), y solo si `sample` responde: fuera de Claude no queda ningún botón que no sirva.
+- Las fechas de una tarjeta salen solo de `cardCycle` (js/model.js), que usa `js/feriados.js`. Ninguna pantalla las calcula por su cuenta. La regla se prueba contra los calendarios que publica Interbank; de un banco que no la publica no se supone nada.
 - Pagar una cuota o un gasto fijo es registrar: `F.link` en `VIEWS.edit` une el movimiento con lo pendiente. `pendingFor` reconoce por nombre exacto; ante la duda no une.
 
 ## Sirve para cualquier persona y teléfono

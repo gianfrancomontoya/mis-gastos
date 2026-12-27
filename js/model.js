@@ -1,5 +1,6 @@
 // Modelo de datos y cálculos. Montos en céntimos (enteros positivos); el tipo define el signo.
 import { uid, monthKey, norm, today, shiftMonth, daysInMonth, addDays, parsePhone } from './util.js';
+import { businessDay } from './feriados.js';
 
 export const TYPES = {
   expense: { label: 'Gasto', sign: -1, counted: true },
@@ -63,6 +64,7 @@ export function legible(kind, x) {
 }
 // Revisa un archivo entero antes de reemplazar los datos. Devuelve qué está mal, o null si todo se puede usar.
 // Solo rechaza lo que la app no podría mostrar: un respaldo con un detalle raro es mejor que ninguno.
+const datesOk = d => d == null || (typeof d === 'object' && !Array.isArray(d) && Object.entries(d).every(([k, v]) => /^\d{4}-\d{2}$/.test(k) && v && [v.close, v.due].every(x => x == null || DATE.test(x))));
 export function problemIn(st) {
   if (!st || typeof st !== 'object') return 'no trae datos';
   const list = k => (st[k] == null ? [] : st[k]);
@@ -72,7 +74,7 @@ export function problemIn(st) {
   const optional = v => v == null || amountOk(v);
   if (!st.txns.every(t => legible('txns', t))) return 'hay movimientos que no se pueden leer';
   if (!list('debts').every(d => legible('debts', d))) return 'hay deudas que no se pueden leer';
-  if (!st.accounts.every(a => named(a) && optional(a.initial) && (a.holdings == null || (Array.isArray(a.holdings) && a.holdings.every(x => named(x) && optional(x.value) && optional(x.invested)))))) return 'hay cuentas que no se pueden leer';
+  if (!st.accounts.every(a => named(a) && optional(a.initial) && datesOk(a.dates) && (a.holdings == null || (Array.isArray(a.holdings) && a.holdings.every(x => named(x) && optional(x.value) && optional(x.invested)))))) return 'hay cuentas que no se pueden leer';
   if (!st.categories.every(c => named(c) && ['expense', 'income'].includes(c.type))) return 'hay categorías que no se pueden leer';
   if (!list('recurring').every(r => named(r) && amountOk(r.amount))) return 'hay gastos fijos que no se pueden leer';
   if (!list('plans').every(p => named(p) && Number.isInteger(p.n) && p.n >= 1 && p.n <= 600 && amountOk(p.per) && optional(p.lastPer) && optional(p.principal) && DATE.test(p.firstDate))) return 'hay cuotas que no se pueden leer';
@@ -247,17 +249,17 @@ const cardPEN = (st, pl, v) => (pl.withKind === 'card' && accCur(st, pl.accountI
 export function parties(st) {
   const m = new Map(); const at = (name, entity) => { const k = norm(name); if (!m.has(k)) { const p = inBook(st, name); m.set(k, { name: p?.name || name, phone: phoneOf(st, name), entity: p ? p.kind === 'entity' : entity, debts: [], plans: [], net: 0, next: null }); } return m.get(k); };
   for (const d of st.debts) { const o = debtOpen(d); if (o <= 0) continue; const e = at(d.person, false); e.debts.push(d); e.net += d.direction === 'owed_to_me' ? o : -o; }
-  for (const pl of st.plans || []) { const who = whoOf(pl), c = who && nextCuota(pl); if (!c) continue; const e = at(who, !pl.person); e.plans.push(pl); e.net += (pl.dir === 'receive' ? 1 : -1) * planLeft(pl); if (!e.next || c.date < e.next) e.next = c.date; }
+  for (const pl of st.plans || []) { const who = whoOf(pl), c = who && nextCuota(st, pl); if (!c) continue; const e = at(who, !pl.person); e.plans.push(pl); e.net += (pl.dir === 'receive' ? 1 : -1) * planLeft(pl); if (!e.next || c.date < e.next) e.next = c.date; }
   return [...m.values()];
 }
 // Las dos listas de Deudas. Cada quien aparece una sola vez, del lado de su neto: nada se cuenta dos veces.
 // Quien tiene deudas en los dos sentidos por el mismo monto queda en "Debo" con cero, porque todavía falta compensarlas.
 export function debtSides(st, ref = today()) {
   const pay = [], receive = []; const bal = accountBalances(st);
-  for (const a of st.accounts) { if (a.kind !== 'credit' || a.archived) continue; const plans = (st.plans || []).filter(pl => pl.withKind === 'card' && pl.accountId === a.id && nextCuota(pl)), ci = creditInfo(st, a, ref);
-    const amount = balToPEN(st, a, Math.max(0, -bal[a.id])) + plans.reduce((s, pl) => s + cardPEN(st, pl, planRemaining(pl)), 0); const next = [ci.statement ? ci.due : null, ...plans.map(pl => nextCuota(pl).date)].filter(Boolean).sort()[0] || null; pay.push({ kind: 'card', acc: a, name: a.name, amount, plans, next }); }
+  for (const a of st.accounts) { if (a.kind !== 'credit' || a.archived) continue; const plans = (st.plans || []).filter(pl => pl.withKind === 'card' && pl.accountId === a.id && nextCuota(st, pl)), ci = creditInfo(st, a, ref);
+    const amount = balToPEN(st, a, Math.max(0, -bal[a.id])) + plans.reduce((s, pl) => s + cardPEN(st, pl, planRemaining(pl)), 0); const next = [ci.statement ? ci.due : null, ...plans.map(pl => nextCuota(st, pl).date)].filter(Boolean).sort()[0] || null; pay.push({ kind: 'card', acc: a, name: a.name, amount, plans, next }); }
   for (const e of parties(st)) (e.net > 0 ? receive : pay).push({ kind: 'party', ...e, amount: Math.abs(e.net) });
-  for (const pl of st.plans || []) if (pl.withKind !== 'card' && !whoOf(pl) && nextCuota(pl)) (pl.dir === 'receive' ? receive : pay).push({ kind: 'plan', name: pl.name, plans: [pl], amount: planLeft(pl), next: nextCuota(pl).date });
+  for (const pl of st.plans || []) if (pl.withKind !== 'card' && !whoOf(pl) && nextCuota(st, pl)) (pl.dir === 'receive' ? receive : pay).push({ kind: 'plan', name: pl.name, plans: [pl], amount: planLeft(pl), next: nextCuota(st, pl).date });
   const order = l => l.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'es')); const sum = l => l.reduce((s, x) => s + x.amount, 0);
   return { pay: order(pay), receive: order(receive), owe: sum(pay), owed: sum(receive) };
 }
@@ -465,10 +467,35 @@ export function consolidatePerson(st, person, date) {
 // Una tarjeta es una cuenta con kind 'credit'. Su saldo negativo es lo que debes.
 // Comprar con ella = gasto en esa cuenta. Pagarla desde el banco = transferencia (no es gasto nuevo).
 function clampDay(mk, day) { return `${mk}-${String(Math.min(day, daysInMonth(mk))).padStart(2, '0')}`; }
-function lastClose(acc, ref) {
-  const mk = monthKey(ref); let close = clampDay(mk, acc.closeDay); if (close > ref) close = clampDay(shiftMonth(mk, -1), acc.closeDay); return close;
+// Un ciclo de la tarjeta se identifica por su mes de cierre (AAAA-MM del día de cierre, aunque el cierre real se adelante).
+// Es el único lugar que decide las fechas: la tarjeta, los avisos, Deudas y el calendario de cuotas salen de aquí.
+//   1. acc.dates[mes] = { close?, due? }: la fecha que publicó el banco para ese mes, corregida a mano. Manda sobre lo demás.
+//   2. si la tarjeta se ajusta a días hábiles, el cierre pasa al hábil anterior y el pago al siguiente.
+//   3. si no, el día tal cual.
+export const cardShifts = acc => acc.shift ?? /\binterbank\b/.test(norm(acc.name)); // Interbank publica esa regla; de otros bancos no se supone
+const dueMonth = (acc, mk) => (acc.dueDay > acc.closeDay ? mk : shiftMonth(mk, 1)), closeMonth = (acc, mk) => (acc.dueDay > acc.closeDay ? mk : shiftMonth(mk, -1));
+export function cardCycle(acc, mk) {
+  const fix = acc.dates?.[mk] || {}, move = cardShifts(acc); const at = (m, day, step) => { const d = clampDay(m, day); return move ? businessDay(d, step) : d; };
+  const calc = { close: at(mk, acc.closeDay, -1), due: at(dueMonth(acc, mk), acc.dueDay, 1) };
+  return { mk, close: fix.close || calc.close, due: fix.due || calc.due, calc };
 }
-// Sumas de movimientos de la tarjeta: hasta el corte, todo, y pagos después del corte
+// El último ciclo ya cerrado en una fecha. Un cierre se puede adelantar al mes anterior, por eso se mira también el mes siguiente.
+export function lastCycle(acc, ref = today()) { let mk = shiftMonth(monthKey(ref), 1); while (cardCycle(acc, mk).close > ref) mk = shiftMonth(mk, -1); return cardCycle(acc, mk); }
+// Los montos que la persona anotó a mano valen para el ciclo que estaba cerrado ese día. `close` es el cierre con el que se separaron
+// (initialClose); los datos anteriores a la 2.10 no lo guardan, y era el día de cierre tal cual.
+function anchor(acc) {
+  if (!acc.initialDate || !acc.closeDay) return null; let close = acc.initialClose;
+  if (!close) { close = clampDay(monthKey(acc.initialDate), acc.closeDay); if (close > acc.initialDate) close = clampDay(shiftMonth(monthKey(acc.initialDate), -1), acc.closeDay); }
+  return { mk: lastCycle(acc, acc.initialDate).mk, close };
+}
+// Corrige las fechas de un ciclo; sin fechas, vuelve a las calculadas. Lo facturado y lo del ciclo que la persona anotó no cambian: solo se cuentan desde el cierre nuevo.
+export function setCardDates(st, acc, mk, { close, due } = {}) {
+  const was = anchor(acc), { calc } = cardCycle(acc, mk), fix = {}; if (close && close !== calc.close) fix.close = close; if (due && due !== calc.due) fix.due = due;
+  const all = { ...acc.dates }; delete all[mk]; if (fix.close || fix.due) all[mk] = fix; if (Object.keys(all).length) acc.dates = all; else delete acc.dates;
+  const now = was && lastCycle(acc, acc.initialDate).close; if (!was || now === was.close) return;
+  const a = cardSums(st, acc, was.close), b = cardSums(st, acc, now); acc.initialCycle = (acc.initialCycle || 0) + a.le + a.paidAfter - b.le - b.paidAfter; acc.initialClose = now;
+}
+// Sumas de movimientos de la tarjeta: hasta el cierre, todo, y pagos después del cierre
 function cardSums(st, acc, close) {
   let le = 0, all = 0, paidAfter = 0;
   for (const t of st.txns) {
@@ -488,22 +515,21 @@ export function creditInfo(st, acc, ref = today()) {
   const inCuotas = (st.plans || []).filter(pl => pl.withKind === 'card' && pl.accountId === acc.id).reduce((s, pl) => s + planRemaining(pl), 0);
   const info = { owed, inCuotas, limit: acc.limit || 0, available: acc.limit ? acc.limit - owed - inCuotas : null };
   if (!acc.closeDay || !acc.dueDay) return info;
-  const close = lastClose(acc, ref);
-  const due = clampDay(acc.dueDay > acc.closeDay ? monthKey(close) : shiftMonth(monthKey(close), 1), acc.dueDay);
-  const { le, paidAfter } = cardSums(st, acc, close);
-  const cycleStart = acc.initialDate && acc.initialDate >= close ? (acc.initialCycle || 0) : 0; // consumos del ciclo que anotaste al crear/ajustar
+  const { mk, close, due } = lastCycle(acc, ref), next = cardCycle(acc, shiftMonth(mk, 1)), a = anchor(acc), own = a?.mk === mk;
+  const { le, paidAfter } = cardSums(st, acc, own ? a.close : close);
+  const cycleStart = own ? (acc.initialCycle || 0) : 0; // consumos del ciclo que anotaste al crear/ajustar
   const balAtClose = (acc.initial || 0) + cycleStart + le;
   const statement = Math.max(0, -balAtClose - paidAfter);
   const cycle = Math.max(0, owed - statement);
   const daysLeft = Math.round((new Date(due + 'T12:00') - new Date(ref + 'T12:00')) / 864e5);
-  return { ...info, close, due, statement, cycle, daysLeft, nextClose: clampDay(shiftMonth(monthKey(close), 1), acc.closeDay) };
+  return { ...info, close, due, statement, cycle, daysLeft, nextClose: next.close, nextDue: next.due };
 }
 // Ajusta la tarjeta para que hoy muestre: facturado = billed y ciclo actual = cycle (sin tocar el historial)
 export function setCardDebt(st, acc, billed, cycle, ref = today()) {
-  const { all, le, paidAfter } = cardSums(st, acc, acc.closeDay ? lastClose(acc, ref) : null);
+  const last = acc.closeDay ? lastCycle(acc, ref) : null, { all, le, paidAfter } = cardSums(st, acc, last?.close);
   acc.initial = -(billed + cycle) - all;
-  if (acc.closeDay) { acc.initialDate = ref; acc.initialCycle = cycle + (all - le) - paidAfter; }
-  else { delete acc.initialDate; delete acc.initialCycle; }
+  if (acc.closeDay) { acc.initialDate = ref; acc.initialCycle = cycle + (all - le) - paidAfter; acc.initialClose = last.close; }
+  else for (const k of ['initialDate', 'initialCycle', 'initialClose', 'dates']) delete acc[k];
 }
 export function creditAlerts(st, ref = today()) {
   return st.accounts.filter(a => a.kind === 'credit' && !a.archived).map(a => ({ acc: a, ...creditInfo(st, a, ref) }))
@@ -513,23 +539,30 @@ export function creditAlerts(st, ref = today()) {
 // ---------- Compras en cuotas (con banco/tarjeta o con personas) ----------
 // plan: { id, name, dir: 'pay' (tú pagas) | 'receive' (te pagan), withKind: 'card' | 'person' | 'loan' (con capital e intereses), accountId (tarjeta), person (con quién),
 //         n, per (cuota en céntimos), firstDate, categoryId, paid: { [i]: { date, txnId?, before? } } }
-export function cuotaDate(pl, i) { // i desde 0
-  const mk = shiftMonth(monthKey(pl.firstDate), i); const day = Number(pl.firstDate.slice(8, 10));
+// firstDate de una compra con tarjeta guarda el día de pago tal cual (sin ajustar): así cada cuota sigue la fecha real de su mes.
+// Si la persona eligió otro día, ese día se respeta.
+export function cuotaDate(st, pl, i) { // i desde 0
+  const mk = shiftMonth(monthKey(pl.firstDate), i), day = Number(pl.firstDate.slice(8, 10)), acc = pl.withKind === 'card' ? byId(st.accounts, pl.accountId) : null;
+  if (acc?.dueDay && acc.closeDay && pl.firstDate === clampDay(monthKey(pl.firstDate), acc.dueDay)) return cardCycle(acc, closeMonth(acc, mk)).due;
   return clampDay(mk, day);
 }
-export function planCuotas(pl) {
-  return Array.from({ length: pl.n }, (_, i) => ({ i, date: cuotaDate(pl, i), amount: i === pl.n - 1 && pl.lastPer ? pl.lastPer : pl.per, paid: !!(pl.paid || {})[i] }));
+// Lo contrario: la fecha que se ve en pantalla, tal como se guarda en firstDate
+export function planFirst(acc, date) {
+  if (acc?.kind !== 'credit' || !acc.closeDay || !acc.dueDay) return date;
+  for (const n of [0, -1, -2, 1]) { const mk = shiftMonth(monthKey(date), n); if (cardCycle(acc, mk).due === date) return clampDay(dueMonth(acc, mk), acc.dueDay); } return date;
 }
-export function planRemaining(pl) { return planCuotas(pl).filter(c => !c.paid).reduce((s, c) => s + c.amount, 0); }
-export function planPaidCount(pl) { return planCuotas(pl).filter(c => c.paid).length; }
-export const nextCuota = pl => planCuotas(pl).find(c => !c.paid) || null;
+const cuotas = pl => Array.from({ length: pl.n }, (_, i) => ({ i, amount: i === pl.n - 1 && pl.lastPer ? pl.lastPer : pl.per, paid: !!(pl.paid || {})[i] }));
+export function planCuotas(st, pl) { return cuotas(pl).map(c => ({ ...c, date: cuotaDate(st, pl, c.i) })); }
+export const planTotal = pl => cuotas(pl).reduce((s, c) => s + c.amount, 0);
+export function planRemaining(pl) { return cuotas(pl).filter(c => !c.paid).reduce((s, c) => s + c.amount, 0); }
+export function planPaidCount(pl) { return cuotas(pl).filter(c => c.paid).length; }
+export const nextCuota = (st, pl) => planCuotas(st, pl).find(c => !c.paid) || null;
 // Reparte un total en n cuotas; la última lleva la diferencia de céntimos
 export function splitTotal(total, n) { const per = Math.round(total / n), last = total - per * (n - 1); return last === per ? { per } : { per, lastPer: last }; }
-// Cuándo te cobran la primera cuota de algo comprado ese día: en el pago que sigue al próximo corte de la tarjeta, o un mes después
+// Cuándo te cobran la primera cuota de algo comprado ese día: en el pago que sigue al próximo cierre de la tarjeta, o un mes después
 export function firstCuotaDate(acc, date) {
   if (acc?.kind !== 'credit' || !acc.closeDay || !acc.dueDay) return clampDay(shiftMonth(monthKey(date), 1), Number(date.slice(8)));
-  let mk = monthKey(date); if (clampDay(mk, acc.closeDay) < date) mk = shiftMonth(mk, 1);
-  return clampDay(acc.dueDay > acc.closeDay ? mk : shiftMonth(mk, 1), acc.dueDay);
+  let mk = shiftMonth(monthKey(date), -1); while (cardCycle(acc, mk).close < date) mk = shiftMonth(mk, 1); return cardCycle(acc, mk).due;
 }
 // De qué cuota es un movimiento ya registrado
 export function cuotaOf(st, txnId) { for (const pl of st.plans || []) for (const [i, x] of Object.entries(pl.paid || {})) if (x?.txnId === txnId) return { pl, i: Number(i) }; return null; }
@@ -538,7 +571,7 @@ export function pendingFor(st, note, type, date) {
   // "Laptop", "Cuota 6 de laptop" o "Pago laptop" son la cuota; "Funda laptop" es otro gasto
   const bare = x => norm(x).replace(/\b(cuota|cuotas|pago|pague|mensualidad)\b|\b\d+\s*(\/|de)\s*\d+\b|\b\d+\b/g, ' ').replace(/^\s*(de|del|la|el)\s+/g, ' ').replace(/^\s*(de|del|la|el)\s+/g, ' ').replace(/\s+/g, ' ').trim();
   const k = norm(note), kb = bare(note); const named = name => { const n = norm(name); return !!n && (k === n || (!!kb && kb === bare(name))); };
-  for (const pl of st.plans || []) { if ((pl.dir === 'receive') !== (type === 'income') || !named(pl.name)) continue; const c = nextCuota(pl); if (c && c.date <= addDays(date, 25)) return { plan: pl.id, i: c.i }; }
+  for (const pl of st.plans || []) { if ((pl.dir === 'receive') !== (type === 'income') || !named(pl.name)) continue; const c = nextCuota(st, pl); if (c && c.date <= addDays(date, 25)) return { plan: pl.id, i: c.i }; }
   if (type !== 'expense') return null;
   const mk = monthKey(date); const free = (r, m) => !(r.startMonth && m < r.startMonth) && !(r.done || []).includes(m) && !(r.skipped || []).includes(m);
   for (const r of st.recurring || []) if (!r.paused && named(r.name)) { const late = recurringDue(st, date).find(d => d.r === r); if (late) return { rec: r.id, month: late.month }; if (free(r, mk)) return { rec: r.id, month: mk }; }
@@ -549,7 +582,7 @@ export function planLabel(pl) { const w = whoOf(pl); return w ? `${pl.name} · $
 export function cuotasDue(st, ref = today()) {
   const lim = addDays(ref, 3); const out = [];
   for (const pl of st.plans || []) {
-    const c = planCuotas(pl).find(x => !x.paid);
+    const c = nextCuota(st, pl);
     if (c && c.date <= lim) out.push({ pl, ...c });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
@@ -557,7 +590,7 @@ export function cuotasDue(st, ref = today()) {
 // Calendario de cuotas: todas las que faltan, con quien sea, por mes. Lo vencido va en el mes actual, porque toca pagarlo ahora.
 export function cuotasByMonth(st, dir = 'pay', ref = today()) {
   const start = monthKey(ref), m = new Map();
-  for (const pl of st.plans || []) if ((pl.dir === 'receive') === (dir === 'receive')) for (const c of planCuotas(pl)) { if (c.paid) continue; let mk = monthKey(c.date); if (mk < start) mk = start;
+  for (const pl of st.plans || []) if ((pl.dir === 'receive') === (dir === 'receive')) for (const c of planCuotas(st, pl)) { if (c.paid) continue; let mk = monthKey(c.date); if (mk < start) mk = start;
     const e = m.get(mk) || { mk, total: 0, items: [] }; e.total += cardPEN(st, pl, c.amount); e.items.push({ pl, ...c }); m.set(mk, e); }
   const out = [...m.values()].sort((x, y) => x.mk.localeCompare(y.mk)); for (const e of out) e.items.sort((x, y) => x.date.localeCompare(y.date) || y.amount - x.amount); return out;
 }
@@ -599,7 +632,7 @@ export const yearly = i => (1 + i) ** 12 - 1; // tasa mensual a efectiva anual
 export function loanPer(principal, tea, n) { const i = (1 + tea) ** (1 / 12) - 1; return Math.round(i < 1e-9 ? principal / n : principal * i / (1 - (1 + i) ** -n)); }
 // Cada cuota separada en costo (intereses y cargos) y capital, con el capital que falta después de pagarla. Todo en céntimos: el capital suma exacto lo prestado.
 export function loanTable(pl) {
-  const cs = planCuotas(pl); if (cs.reduce((s, c) => s + c.amount, 0) === pl.principal) { let left = pl.principal; return cs.map(c => ({ i: c.i, cost: 0, capital: c.amount, left: left -= c.amount })); }
+  const cs = cuotas(pl); if (planTotal(pl) === pl.principal) { let left = pl.principal; return cs.map(c => ({ i: c.i, cost: 0, capital: c.amount, left: left -= c.amount })); }
   const i = loanRate(pl.principal, pl.per, pl.n) || 0; let left = pl.principal; const out = [];
   for (let k = 0; k < pl.n; k++) { let cost = Math.min(pl.per, Math.round(left * i)); let capital = pl.per - cost; if (k === pl.n - 1 || capital > left) { capital = left; cost = Math.max(0, pl.per - capital); } left -= capital; out.push({ i: k, cost, capital, left }); }
   return out;

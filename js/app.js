@@ -3,13 +3,13 @@ import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, totals, PERIODS, periodOf, shiftPeriod, inPeriod, comparePeriod, periodBars, daysBetween, payRecurring, unpayTxn, maybePaid, isLoan, loanRate, loanPer, loanTable, loanCost, loanCapital, yearly, whoOf, planLeft, parties, debtSides, groupTxns, removeTxns, asCuota, cuotasByMonth, budgetStatus, limitIn, setLimit, nextLimit, firstLimit, joinLimits, debtOpen, peopleList, peopleBalances, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, places, isRide, planAccount,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts,
-  planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, problemIn, looksLikeNumber } from './model.js';
+  planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, setCardDates, cardCycle, lastCycle, cardShifts, planFirst, planTotal, cuotaDate, problemIn, looksLikeNumber } from './model.js';
 import { parseMonefy, planImport, includeMaybe, applyImport, parsePaste, applyPaste, exportCsv, exportJson, readExport, parseSplitwise } from './io.js';
 import { evolution } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.9.1';
+const APP_VERSION = '2.10.0';
 const root = document.getElementById('app');
 let meta = null, dek = null, st = null;
 // Dentro de Claude (artifact) los datos van a la base de datos de tu cuenta de Claude; fuera de Claude (PWA), cifrados en el teléfono.
@@ -692,7 +692,7 @@ VIEWS.edit = (p) => {
   const editing = p.id ? byId(st.txns, p.id) : null;
   if (p.id && !editing) { setTimeout(back); return { title: '', body: [] }; }
   const rec = p.recurring ? byId(st.recurring, p.recurring) : null;
-  const plan0 = p.plan ? byId(st.plans, p.plan) : null, cuota0 = plan0 && nextCuota(plan0); if (p.plan && !cuota0) { setTimeout(back); return { title: '', body: [] }; }
+  const plan0 = p.plan ? byId(st.plans, p.plan) : null, cuota0 = plan0 && nextCuota(st, plan0); if (p.plan && !cuota0) { setTimeout(back); return { title: '', body: [] }; }
   const wasCuota = editing && cuotaOf(st, editing.id);
   const linked = editing ? st.debts.filter(d => d.txnId === editing.id) : [];
   const linkedPaid = linked.some(d => (d.payments || []).length);
@@ -714,10 +714,10 @@ VIEWS.edit = (p) => {
   const rerender = () => render();
   const KINDS = { expense: ['Gasto', 'arrow-up-right', '#E2674A'], income: ['Ingreso', 'arrow-down-left', '#1E8A60'], transfer: ['Transferencia', 'arrow-left-right', '#4A7FB5'] };
   // Una cuota se paga desde aquí mismo: eliges cuál y el formulario se llena solo
-  const openPlans = st.plans.filter(pl => nextCuota(pl));
-  const pickCuota = () => pickSheet('Cuota por pagar', openPlans.map(pl => ({ label: planLabel(pl), ic: tile(pl.dir === 'receive' ? 'undo-2' : isLoan(pl) ? 'landmark' : 'calendar-clock', pl.dir === 'receive' ? '#1E8A60' : '#4A7FB5', 'ci'), on: F.link?.plan === pl.id, pick: () => useLink({ plan: pl.id, i: nextCuota(pl).i }, true) })));
+  const openPlans = st.plans.filter(pl => nextCuota(st, pl));
+  const pickCuota = () => pickSheet('Cuota por pagar', openPlans.map(pl => ({ label: planLabel(pl), ic: tile(pl.dir === 'receive' ? 'undo-2' : isLoan(pl) ? 'landmark' : 'calendar-clock', pl.dir === 'receive' ? '#1E8A60' : '#4A7FB5', 'ci'), on: F.link?.plan === pl.id, pick: () => useLink({ plan: pl.id, i: nextCuota(st, pl).i }, true) })));
   const linkOf = l => { if (!l) return null; if (l.rec) { const x = byId(st.recurring, l.rec); return x && { name: x.name, amount: x.amount, categoryId: x.categoryId, accountId: x.accountId, text: `Gasto fijo de ${monthName(l.month).split(' ')[0]}` }; }
-    const pl = byId(st.plans, l.plan), c = pl && planCuotas(pl)[l.i]; return c && { pl, name: pl.name, amount: c.amount, categoryId: pl.categoryId, accountId: planAccount(st, pl), text: `${cuotaTxt(pl, c.i)}${whoOf(pl) ? ` · ${whoOf(pl)}` : ''}` }; };
+    const pl = byId(st.plans, l.plan), c = pl && planCuotas(st, pl)[l.i]; return c && { pl, name: pl.name, amount: c.amount, categoryId: pl.categoryId, accountId: planAccount(st, pl), text: `${cuotaTxt(pl, c.i)}${whoOf(pl) ? ` · ${whoOf(pl)}` : ''}` }; };
   // Une lo que se anota con la cuota o el gasto fijo. `fill`: la persona lo eligió, así que llena todo; si solo se reconoció por el nombre, completa lo vacío.
   function useLink(l, fill) {
     const x = linkOf(l); if (!x) return; F.link = { ...l, auto: !fill }; F.inst = null; const acc = okAcc(x.accountId) && !F._accTouched ? x.accountId : null;
@@ -899,7 +899,7 @@ VIEWS.edit = (p) => {
   // Guardar una compra en cuotas: todavía no es un gasto, se vuelve uno con cada cuota que pagas
   function buy(total) {
     const x = F.inst; if (!F.note.trim()) return (err.textContent = 'Escribe una descripción.'); if (!F.categoryId) return (err.textContent = 'Elige una categoría.'); if (!x.person && !okAcc(x.accountId)) return (err.textContent = 'Elige el medio de pago.');
-    const pl = { id: uid(), dir: 'pay', withKind: x.person ? 'person' : 'card', name: F.note.trim().slice(0, 60), n: x.n, ...(x.per ? { per: x.per } : splitTotal(total, x.n)), firstDate: x.first, categoryId: F.categoryId, ...(x.person ? { person: rememberPerson(st, x.person) } : { accountId: x.accountId }), paid: {}, createdAt: new Date().toISOString() };
+    const pl = { id: uid(), dir: 'pay', withKind: x.person ? 'person' : 'card', name: F.note.trim().slice(0, 60), n: x.n, ...(x.per ? { per: x.per } : splitTotal(total, x.n)), firstDate: x.person ? x.first : planFirst(byId(st.accounts, x.accountId), x.first), categoryId: F.categoryId, ...(x.person ? { person: rememberPerson(st, x.person) } : { accountId: x.accountId }), paid: {}, createdAt: new Date().toISOString() };
     if (!(pl.per > 0)) return (err.textContent = 'El monto no alcanza para tantas cuotas.');
     st.plans.push(pl); save(); ui.stack.pop(); toast(`Compra en cuotas guardada. Primera cuota: ${dayDate(x.first)}.`); go('plan', { id: pl.id });
   }
@@ -1008,10 +1008,10 @@ VIEWS.accounts = () => {
 VIEWS.account = (p) => {
   const a = byId(st.accounts, p.id); if (!a || a.archived) { setTimeout(back); return { title: '', body: [] }; }
   const cur = accountBalances(st)[a.id]; const ci = creditInfo(st, a);
-  const line = (l, v) => h('div', { class: 'cardline' }, h('span', null, l), h('strong', null, v));
+  const line = (l, v, sub) => h('div', { class: 'cardline' }, h('span', null, l, sub ? h('small', null, sub) : null), h('strong', null, v));
   const act = (g, color, label, fn) => h('button', { type: 'button', class: 'menu-i', onclick: fn }, tile(g, color), mt(label), chev());
-  const lines = ci ? [ci.due ? line(ci.statement ? whenDue(ci.due) : 'Por vencer', m$(ci.statement, a.id)) : null, ci.due ? line('Siguiente estado de cuenta', m$(ci.cycle, a.id)) : null, ci.inCuotas ? line('Cuotas por facturar', m$(ci.inCuotas, a.id)) : null, ci.limit ? line('Línea disponible', m$(ci.available, a.id)) : null].filter(Boolean) : [];
-  const buys = ci ? st.plans.filter(pl => pl.withKind === 'card' && pl.accountId === a.id && nextCuota(pl)) : [];
+  const lines = ci ? [ci.due ? line(ci.statement ? whenDue(ci.due) : 'Por vencer', m$(ci.statement, a.id)) : null, ci.due ? line('Siguiente estado de cuenta', m$(ci.cycle, a.id), `Cierra el ${noYear(shortDate(ci.nextClose))} · vence el ${noYear(shortDate(ci.nextDue))}`) : null, ci.inCuotas ? line('Cuotas por facturar', m$(ci.inCuotas, a.id)) : null, ci.limit ? line('Línea disponible', m$(ci.available, a.id)) : null].filter(Boolean) : [];
+  const buys = ci ? st.plans.filter(pl => pl.withKind === 'card' && pl.accountId === a.id && nextCuota(st, pl)) : [];
   const last = sortTxns(st.txns.filter(t => t.accountId === a.id || t.toAccountId === a.id));
   const fix = async () => {
     const t = await textBox(`Saldo real de ${a.name}. Se corrige sin cambiar tus movimientos.`, centsToInput(cur)); if (t === null) return;
@@ -1021,10 +1021,30 @@ VIEWS.account = (p) => {
   return { title: a.name, sec: ci ? 'debts' : 'more', action: headBtn('edit', 'Editar', () => go('accountEdit', { id: a.id })), body: [
     panel(ci ? 'Debes' : 'Saldo', m$(ci ? ci.owed + ci.inCuotas : cur, a.id), { tone: ci ? 'sale' : '', note: a.currency === 'USD' && usdRate(st) ? `${money(balToPEN(st, a, ci ? ci.owed + ci.inCuotas : cur))} en soles` : null }),
     ci && ci.owed ? btn('Registrar pago', () => go('edit', { payCard: a.id, amount: ci.statement || ci.owed }), 'primary block') : null,
-    lines.length ? card(lines) : null, buys.length ? [sec('Compras en cuotas'), many(buys, planBar, 'card')] : null,
+    lines.length ? card(lines) : null, ci?.due ? h('div', { class: 'menu' }, act('calendar-clock', '#4A7FB5', 'Fechas de cierre y pago', () => go('cardDates', { id: a.id }))) : null, buys.length ? [sec('Compras en cuotas'), many(buys, planBar, 'card')] : null,
     ci ? null : h('div', { class: 'menu mtop' }, act('scale', '#C2861A', 'Corregir el saldo', fix)), // la deuda de una tarjeta se corrige en Editar
     last.length ? [sec('Últimos movimientos', last.length > 8 ? btn('Ver todos', () => go('search', { acc: a.id }), 'link') : null), dayList(last.slice(0, 8), render, { plain: true })] : null] };
 };
+const noYear = d => d.replace(/ \d{4}$/, ''); // donde el año ya se sabe
+// Las fechas de cada ciclo, como en el calendario que publica el banco: qué días de consumo entran y hasta cuándo se pagan.
+VIEWS.cardDates = (p) => {
+  const a = byId(st.accounts, p.id); if (!a?.closeDay || !a.dueDay) { setTimeout(back); return { title: '', body: [] }; }
+  const first = lastCycle(a).mk, rows = Array.from({ length: 13 }, (_, i) => { const mk = shiftMonth(first, i); return { ...cardCycle(a, mk), from: addDays(cardCycle(a, shiftMonth(mk, -1)).close, 1), fixed: !!a.dates?.[mk] }; });
+  const years = [...new Set(rows.map(r => r.due.slice(0, 4)))];
+  const row = r => h('button', { type: 'button', class: 'menu-i', onclick: () => cycleSheet(a, r) }, mt(noYear(dayLabel(r.due)), `Consumos del ${noYear(shortDate(r.from))} al ${noYear(shortDate(r.close))}`), r.fixed ? h('small', { class: 'muted' }, 'Corregida') : null, chev());
+  return { title: 'Fechas de cierre y pago', sec: 'debts', body: [years.map(y => [sec(`Pagos de ${y}`), h('div', { class: 'menu' }, rows.filter(r => r.due.startsWith(y)).map(row))]),
+    h('p', { class: 'muted small' }, 'Si tu estado de cuenta dice otra fecha, tócala para corregirla.')] };
+};
+function cycleSheet(a, r) {
+  const close = h('input', { type: 'date', value: r.close }), due = h('input', { type: 'date', value: r.due }), err = h('p', { class: 'err' }); let ov;
+  const done = (x, msg) => { setCardDates(st, a, r.mk, x); ov.close(); commit(msg); };
+  const near = shiftMonth(r.mk, 1), prev = cardCycle(a, shiftMonth(r.mk, -1)).close, next = cardCycle(a, near).close;
+  ov = sheet('Corregir fechas', [field('Cierre', close), field('Último día de pago', due)], { foot: [err, btn('Guardar', () => {
+    if (!validIso(close.value) || !validIso(due.value)) return (err.textContent = 'Revisa las fechas.');
+    if (close.value <= prev || close.value >= next) return (err.textContent = `El cierre va entre el ${dayDate(addDays(prev, 1))} y el ${dayDate(addDays(next, -1))}.`);
+    if (due.value <= close.value) return (err.textContent = 'El pago va después del cierre.');
+    done({ close: close.value, due: due.value }, 'Fechas guardadas'); }, 'primary block'), r.fixed ? btn('Volver a las fechas calculadas', () => done({}, 'Fechas calculadas'), 'link block') : null] });
+}
 function rateCard() {
   const inp = h('input', { inputmode: 'decimal', value: usdRate(st) ? String(usdRate(st)) : '', placeholder: 'Ej: 3.75' });
   inp.addEventListener('change', () => { const v = Number(inp.value.replace(',', '.')); if (!(v > 0.5 && v < 50)) { toast('Tipo de cambio inválido', 'bad'); return; } st.settings.usdRate = Math.round(v * 1000) / 1000; commit('Tipo de cambio guardado'); });
@@ -1033,7 +1053,7 @@ function rateCard() {
 }
 VIEWS.accountEdit = (p) => {
   const a = p.id ? byId(st.accounts, p.id) : null;
-  const F = p._f ||= { kind: a?.kind || p.kind || 'normal', cur: a?.currency || 'PEN', color: a?.color || PALETTE[(st.accounts.length * 3) % PALETTE.length] };
+  const F = p._f ||= { kind: a?.kind || p.kind || 'normal', cur: a?.currency || 'PEN', color: a?.color || PALETTE[(st.accounts.length * 3) % PALETTE.length], shift: a ? cardShifts(a) : undefined };
   const credit = F.kind === 'credit', invest = F.kind === 'invest';
   const bal = accountBalances(st); const cur = a ? bal[a.id] : 0;
   const ci = a && a.kind === 'credit' ? creditInfo(st, a) : null;
@@ -1048,15 +1068,19 @@ VIEWS.accountEdit = (p) => {
   const err = h('p', { class: 'err' });
   const used = a && (st.txns.some(t => t.accountId === a.id || t.toAccountId === a.id) || (a.holdings || []).length);
   const seg = (opts, key, onPick) => h('div', { class: 'seg' }, opts.map(([k, l]) => h('button', { type: 'button', class: F[key] === k ? 'on' : '', onclick: () => { F[key] = k; onPick?.(); render(); } }, l)));
+  // Se elige sola por el nombre del banco mientras la persona no la toque; se redibuja en su sitio para no perder el campo activo
+  const shiftBox = h('div'); const drawShift = () => { if (!F._shift && !a) F.shift = cardShifts({ name: name.value }); shiftBox.replaceChildren(h('div', { class: 'seg' }, [[false, 'No cambia'], [true, 'Se ajusta']].map(([k, l]) => h('button', { type: 'button', class: F.shift === k ? 'on' : '', 'aria-pressed': String(F.shift === k), onclick: () => { F.shift = k; F._shift = true; drawShift(); } }, l)))); };
+  if (credit) { drawShift(); name.addEventListener('input', drawShift); }
   return { title: a ? a.name : credit ? 'Nueva tarjeta' : invest ? 'Nueva inversión' : 'Nueva cuenta', body: [
     a ? null : seg([['normal', 'Cuenta'], ['credit', 'Tarjeta'], ['invest', 'Inversión']], 'kind'),
     field('Nombre', name, a ? null : 'Solo un nombre: nunca pongas números de tarjeta o de cuenta.'),
     used ? h('p', { class: 'muted small' }, `Moneda: ${F.cur === 'USD' ? 'dólares (US$)' : 'soles (S/)'}`) : field('Moneda', seg([['PEN', 'Soles S/'], ['USD', 'Dólares US$']], 'cur')),
     F.cur === 'USD' && !usdRate(st) ? rateCard() : null,
     credit ? [
-      h('div', { class: 'row gap' }, field('Día de corte', closeDay), field('Día de pago', dueDay)),
+      h('div', { class: 'row gap' }, field('Día de cierre', closeDay), field('Día de pago', dueDay)),
+      field('Si la fecha cae en fin de semana o feriado', shiftBox, 'Se ajusta: cierra el día hábil anterior y se paga hasta el siguiente. Así lo hace Interbank.'),
       field('Facturado en tu último estado de cuenta', billed),
-      field('Gastado después de ese corte', cycle),
+      field('Gastado después de ese cierre', cycle),
       field('Línea de crédito (opcional)', limit)]
       : invest ? h('p', { class: 'muted small' }, 'Después de guardar, agregas lo que tienes (por ejemplo cada acción o fondo) con cuánto pusiste y cuánto vale. El valor lo actualizas tú; la app no se conecta a ningún sitio.')
       : field(a ? 'Saldo real' : 'Saldo inicial', real, a ? 'Escribe el monto real: el saldo se ajusta sin cambiar tus movimientos.' : null),
@@ -1076,8 +1100,8 @@ VIEWS.accountEdit = (p) => {
         if (B === null || B < 0 || Cy === null || Cy < 0) return (err.textContent = 'Montos inválidos.');
         if (l === null || l < 0) return (err.textContent = 'Línea inválida.');
         if ((c && !(c >= 1 && c <= 31)) || (d && !(d >= 1 && d <= 31))) return (err.textContent = 'Los días van del 1 al 31.');
-        if (!!c !== !!d) return (err.textContent = 'Escribe los dos días (corte y pago) o ninguno.');
-        acc.kind = 'credit'; acc.limit = l; if (c) { acc.closeDay = c; acc.dueDay = d; } else { delete acc.closeDay; delete acc.dueDay; }
+        if (!!c !== !!d) return (err.textContent = 'Escribe los dos días (cierre y pago) o ninguno.');
+        acc.kind = 'credit'; acc.limit = l; if (c) { acc.closeDay = c; acc.dueDay = d; acc.shift = cardShifts({ name: n, shift: F.shift }); } else { delete acc.closeDay; delete acc.dueDay; delete acc.shift; }
         if (!a) st.accounts.push(acc);
         setCardDebt(st, acc, B, c ? Cy : 0); if (!c) acc.initial -= Cy; // sin días: todo es deuda
       } else if (invest) {
@@ -1165,7 +1189,7 @@ VIEWS.debts = () => {
 VIEWS.person = (p) => {
   const same = x => norm(x) === norm(p.name), info = peopleList(st, { all: true }).find(x => same(x.name)), e = parties(st).find(x => same(x.name)), net = e?.net || 0, entity = info?.entity;
   const open = openDebtsOf(st, p.name).reverse(), done = st.debts.filter(d => same(d.person) && debtOpen(d) <= 0 && !(d.payments || []).some(x => x.consolidated)).sort((a, b) => b.date.localeCompare(a.date));
-  const plans = st.plans.filter(pl => same(whoOf(pl)) && nextCuota(pl)), ended = st.plans.filter(pl => same(whoOf(pl)) && !nextCuota(pl));
+  const plans = st.plans.filter(pl => same(whoOf(pl)) && nextCuota(st, pl)), ended = st.plans.filter(pl => same(whoOf(pl)) && !nextCuota(st, pl));
   const msg = debtMessage(st, p.name), phone = phoneOf(st, p.name), on = p.tab || 'open', total = money(Math.abs(net));
   const row = d => {
     const o = debtOpen(d), mine = d.direction === 'owed_to_me', txn = d.txnId ? byId(st.txns, d.txnId) : null;
@@ -1192,7 +1216,7 @@ VIEWS.person = (p) => {
 function pastDebts() {
   const open = new Set(parties(st).map(x => norm(x.name))), max = l => l.filter(Boolean).sort().at(-1) || '', paidAt = pl => max(Object.values(pl.paid || {}).map(c => c?.date));
   const who = peopleList(st, { entities: true }).filter(x => !open.has(norm(x.name))).map(x => { const k = norm(x.name); return { name: x.name, ic: whoTile(x.name, x.entity), last: max([...st.debts.filter(d => norm(d.person) === k).flatMap(d => (d.payments || []).map(y => y.date)), ...st.plans.filter(pl => norm(whoOf(pl) || '') === k).map(paidAt)]), open: () => go('person', { name: x.name, tab: 'done' }) }; });
-  const buys = st.plans.filter(pl => !whoOf(pl) && !nextCuota(pl)).map(pl => ({ name: pl.name, of: pl.withKind === 'card' ? accName(pl.accountId) : '', ic: tile('calendar-clock', '#7A5C99'), last: paidAt(pl), open: () => go('plan', { id: pl.id, tab: 'done' }) }));
+  const buys = st.plans.filter(pl => !whoOf(pl) && !nextCuota(st, pl)).map(pl => ({ name: pl.name, of: pl.withKind === 'card' ? accName(pl.accountId) : '', ic: tile('calendar-clock', '#7A5C99'), last: paidAt(pl), open: () => go('plan', { id: pl.id, tab: 'done' }) }));
   return [...who, ...buys].sort((a, b) => b.last.localeCompare(a.last) || a.name.localeCompare(b.name, 'es'));
 }
 VIEWS.people = () => {
@@ -1245,7 +1269,7 @@ function personField(current, onPick) {
 }
 VIEWS.personPay = (p) => {
   const msg = debtMessage(st, p.name); if (!msg) { setTimeout(back); return { title: '', body: [] }; }
-  const net = msg.total, cuotas = st.plans.some(pl => norm(whoOf(pl)) === norm(p.name) && nextCuota(pl));
+  const net = msg.total, cuotas = st.plans.some(pl => norm(whoOf(pl)) === norm(p.name) && nextCuota(st, pl));
   const amt = h('input', { inputmode: 'decimal', value: centsToInput(Math.abs(net)) });
   let acc = (penAccs().find(a => a.id === lastAccount()) || penAccs()[0])?.id; const accSel = select(penAccs().map(a => [a.id, a.name]), acc, v => { acc = v; });
   const date = h('input', { type: 'date', value: today() });
@@ -1295,8 +1319,8 @@ VIEWS.debtPay = (p) => {
 // También edita una deuda en cuotas (p.id). Las de un pago sin intereses van a st.debts; las demás, a st.plans.
 VIEWS.debtNew = (p) => {
   const pl = p.id ? byId(st.plans, p.id) : null; if (p.id && !pl) { setTimeout(back); return { title: '', body: [] }; }
-  const sum = pl && planCuotas(pl).reduce((a, c) => a + c.amount, 0), loan0 = pl && isLoan(pl), cost0 = loan0 && loanCost(pl) > 0;
-  const F = p._f ||= pl ? { dir: pl.dir === 'receive' ? 'receive' : 'pay', who: whoOf(pl), card: pl.withKind === 'card' ? pl.accountId : '', amt: centsToInput(loan0 ? pl.principal : sum), note: pl.name, many: pl.n > 1, int: cost0, n: String(pl.n), per: cost0 && pl.n > 1 ? centsToInput(pl.per) : '', tea: '', total: cost0 && pl.n === 1 ? centsToInput(pl.per) : '', before: '', first: pl.firstDate, catId: pl.categoryId || '', acc: '' }
+  const sum = pl && planTotal(pl), loan0 = pl && isLoan(pl), cost0 = loan0 && loanCost(pl) > 0;
+  const F = p._f ||= pl ? { dir: pl.dir === 'receive' ? 'receive' : 'pay', who: whoOf(pl), card: pl.withKind === 'card' ? pl.accountId : '', amt: centsToInput(loan0 ? pl.principal : sum), note: pl.name, many: pl.n > 1, int: cost0, n: String(pl.n), per: cost0 && pl.n > 1 ? centsToInput(pl.per) : '', tea: '', total: cost0 && pl.n === 1 ? centsToInput(pl.per) : '', before: '', first: cuotaDate(st, pl, 0), catId: pl.categoryId || '', acc: '' }
     : { dir: p.dir === 'receive' ? 'receive' : 'pay', who: p.person || '', card: '', amt: '', note: '', many: false, int: false, n: '', per: '', tea: '', total: '', before: '', date: today(), first: firstCuotaDate(null, today()), catId: '', acc: '' };
   const card1 = byId(st.accounts, F.card), many2 = F.many || !!card1, get = F.dir === 'receive', moved = !!F.acc || (pl && pl.counts === 'interest' && !get);
   const inp = (k, a) => h('input', { type: 'text', value: F[k], ...a, oninput: e => { F[k] = e.target.value; calc(); } }); const err = h('p', { class: 'err' }), out = h('p', { class: 'muted small dos', 'aria-live': 'polite' });
@@ -1320,7 +1344,7 @@ VIEWS.debtNew = (p) => {
     const clean = o => { for (const q of Object.keys(o)) if (o[q] === undefined || o[q] === '') delete o[q]; return o; };
     if (!plan) st.debts.push(clean({ id: uid(), person, direction: get ? 'owed_to_me' : 'i_owe', amount: x.T, date: F.date, categoryId: !get && !F.acc ? F.catId : undefined, txnId: move(F.date, name), payments: [], createdAt: now, note: name || undefined }));
     else { const withKind = card1 ? 'card' : F.int || (moved && !get) ? 'loan' : 'person', loan = withKind === 'loan';
-      const data = { name: name.slice(0, 60), dir: F.dir, withKind, n: x.N, per: x.per, lastPer: x.lastPer, firstDate: F.first, categoryId: needCat ? F.catId : undefined, person, lender: undefined, accountId: card1?.id, principal: loan ? x.T : undefined, counts: !loan ? undefined : get || moved ? 'interest' : 'all' };
+      const data = { name: name.slice(0, 60), dir: F.dir, withKind, n: x.N, per: x.per, lastPer: x.lastPer, firstDate: planFirst(card1, F.first), categoryId: needCat ? F.catId : undefined, person, lender: undefined, accountId: card1?.id, principal: loan ? x.T : undefined, counts: !loan ? undefined : get || moved ? 'interest' : 'all' };
       if (pl) { Object.assign(pl, data); for (const i of Object.keys(pl.paid || {})) if (+i >= x.N) delete pl.paid[i]; clean(pl); }
       else st.plans.push(made = clean({ id: uid(), ...data, txnId: move(today(), name), paid: Object.fromEntries(Array.from({ length: k }, (_, i) => [i, { before: true }])), createdAt: now })); }
     save(); toast(pl ? 'Cambios guardados' : 'Deuda guardada'); if (more) return again(); if (!pl) ui.debtTab = F.dir; ui.stack.pop(); made ? go('plan', { id: made.id }) : render(); };
@@ -1387,16 +1411,16 @@ function progressHead(label, amount, pct, note) {
 }
 // Una deuda en cuotas en una lista: qué es, cuánto falta y cuándo toca. La barra dice cuánto va pagado.
 function planBar(pl) {
-  const paid = planPaidCount(pl), next = nextCuota(pl), get = pl.dir === 'receive', late = next && next.date < today(); const bar = h('div', { class: 'bar' }, h('div', { class: 'fill' })); bar.firstChild.style.width = Math.round(paid / pl.n * 100) + '%';
+  const paid = planPaidCount(pl), next = nextCuota(st, pl), get = pl.dir === 'receive', late = next && next.date < today(); const bar = h('div', { class: 'bar' }, h('div', { class: 'fill' })); bar.firstChild.style.width = Math.round(paid / pl.n * 100) + '%';
   return h('button', { type: 'button', class: 'budget rowbtn col', onclick: () => go('plan', { id: pl.id }) },
-    h('div', { class: 'budget-h' }, h('span', { class: 'lbl-i' }, tile('calendar-clock', get ? '#1E8A60' : '#7A5C99', 'sm'), h('span', { class: 'l1' }, pl.name)), h('span', { class: get ? 'pos' : '' }, money(next ? planLeft(pl) : planCuotas(pl).reduce((a, c) => a + c.amount, 0), { cur: planCur(pl) }))), pl.n > 1 ? bar : null,
+    h('div', { class: 'budget-h' }, h('span', { class: 'lbl-i' }, tile('calendar-clock', get ? '#1E8A60' : '#7A5C99', 'sm'), h('span', { class: 'l1' }, pl.name)), h('span', { class: get ? 'pos' : '' }, money(next ? planLeft(pl) : planTotal(pl), { cur: planCur(pl) }))), pl.n > 1 ? bar : null,
     h('small', { class: late ? 'neg' : 'muted' }, !next ? (get ? 'Cobrada' : 'Pagada') : pl.n === 1 ? whenDue(next.date, get) : `${cuotaTxt(pl, next.i)} · ${late ? 'venció el' : 'vence el'} ${dayDate(next.date)}`));
 }
 async function dropPlan(pl) { if (!await confirmBox(`¿Borrar ${pl.name}? Los pagos ya registrados se quedan en tus movimientos.`)) return; st.plans = st.plans.filter(x => x !== pl); ui.stack = ui.stack.filter(x => x.params?.id !== pl.id); commit('Borrado'); }
 // Una deuda en cuotas: cuánto falta, la cuota que toca y el resto. Los intereses y el capital de cada cuota, en un bloque cerrado.
 VIEWS.plan = (p) => {
   const pl = byId(st.plans, p.id); if (!pl) { setTimeout(back); return { title: '', body: [] }; }
-  const cs = planCuotas(pl), next = cs.find(c => !c.paid), paid = planPaidCount(pl), loan = isLoan(pl), cost = loan ? loanCost(pl) : 0, get = pl.dir === 'receive', who = whoOf(pl) || (pl.withKind === 'card' ? accName(pl.accountId) : '');
+  const cs = planCuotas(st, pl), next = cs.find(c => !c.paid), paid = planPaidCount(pl), loan = isLoan(pl), cost = loan ? loanCost(pl) : 0, get = pl.dir === 'receive', who = whoOf(pl) || (pl.withKind === 'card' ? accName(pl.accountId) : '');
   const $ = v => money(v, { cur: planCur(pl) }), on = p.tab || 'next', shown = cs.filter(c => c.paid === (on === 'done')), line = (l, v) => h('div', { class: 'cardline' }, h('span', null, l), h('strong', { class: 'num' }, v));
   const counts = get ? (cost ? 'Solo los intereses cuentan como ingreso.' : 'No cuenta como ingreso.') : pl.counts === 'interest' ? (cost ? 'Solo los intereses cuentan como gasto.' : 'No cuenta como gasto: devuelves dinero que recibiste.') : pl.n === 1 ? 'Cuenta como gasto cuando lo pagas.' : 'Cada cuota cuenta como gasto cuando la pagas.';
   const head = progressHead(cost ? 'Falta, sin intereses' : get ? 'Falta cobrar' : 'Falta pagar', $(planLeft(pl)), paid / pl.n, pl.n === 1 ? (next ? whenDue(next.date, get) : get ? 'Cobrada' : 'Pagada') : `${paid} de ${pl.n} cuotas ${get ? 'cobradas' : 'pagadas'}`); head.classList.add(get ? 'entra' : 'sale');
