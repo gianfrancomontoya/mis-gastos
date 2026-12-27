@@ -88,6 +88,18 @@ Un cambio de nombre se hace desde la app, que lo corrige en todos lados.
 Qué fue o dónde, corto y siempre igual. No lleva la persona (va en `person`), ni el número de cuota (se ve en `plans[].paid`), ni monto, mes o cuenta.
 En taxi y pasajes, `Taxi <origen> a <destino>`: con eso la app propone los lugares más usados. Ningún cálculo depende de este texto.
 
+### Compra en cuotas (`plans[]`)
+```
+{ id, dir: "pay" | "receive", withKind: "card" | "person", name, n, per, lastPer?, firstDate, categoryId?,
+  accountId?,                   // la tarjeta, si withKind es "card"
+  person?,                      // si withKind es "person"
+  paid: { "<i>": { date, txnId? } }, createdAt }   // i empieza en 0: la cuota 6 de 12 es "5"
+```
+La compra no es un movimiento: cada cuota pagada sí. Pagar una cuota son dos escrituras: el movimiento (`note` = `name` del plan,
+`source: "cuotas"`, `person` si es con alguien; `expense` si él paga, o `reimburse` sin categoría si le pagan a él) y
+`plans[].paid["<i>"] = { date, txnId }` en la configuración. Sin la segunda, la cuota seguiría apareciendo en Avisos.
+Igual con un gasto fijo: el movimiento lleva `source: "fijo"` y el mes (`"AAAA-MM"`) se agrega a `recurring[].done`.
+
 ### Deuda con una persona
 ```
 { id, person, direction: "owed_to_me" | "i_owe", amount, date, note,
