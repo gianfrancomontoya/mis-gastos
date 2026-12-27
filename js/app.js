@@ -1701,8 +1701,9 @@ function askSheet(p) {
   const send = h('button', { type: 'button', class: 'enviar', 'aria-label': 'Enviar', onclick: () => ask(inp.value) }, glyph('arrow-up-right', 2.4));
   const suggest = [['¿En qué categorías gasté más?', 'gastos'], c.before ? ['¿Qué cambió frente al periodo anterior?', 'comparar'] : null, ['¿Qué gastos puedo reducir?', 'reducir'], c.running ? ['¿Cuánto gastaré al cierre del periodo?', 'cierre'] : null].filter(Boolean);
   const clear = btn('Borrar conversación', () => { chat.items = []; chat.last = null; chat.draw(); }, 'link small');
-  const answer = r => h('div', { class: 'ella' }, h('p', null, r.texto), r.filas.map(([a, b]) => h('div', { class: 'dato' }, h('span', null, a), h('strong', { class: 'num' }, b))));
-  chat.draw = () => { if (!st) return; log.replaceChildren(...chat.items.flatMap(x => [h('p', { class: 'yo' }, x.q), ...(x.r ? x.r.map(answer) : [h('p', { class: x.err ? 'ella err' : 'ella' }, x.err || 'Analizando…')])])); send.disabled = chat.busy; clear.classList.toggle('oculto', !chat.items.length || chat.busy);
+  const junto = t => t.replace(/(S\/|US\$) /g, '$1\u00a0'); // el símbolo y su monto no se separan en dos líneas
+  const answer = r => h('div', { class: 'ella' }, h('p', null, junto(r.texto)), r.filas.map(([a, b]) => h('div', { class: 'dato' }, h('span', null, junto(a)), h('strong', { class: 'num' }, b))));
+  chat.draw = () => { if (!st) return; log.replaceChildren(...chat.items.flatMap(x => [h('p', { class: 'yo' }, x.q), ...(x.r ? x.r.map(answer) : [h('p', { class: x.err && x.err !== SOLO ? 'ella err' : 'ella' }, x.err || 'Analizando…')])])); send.disabled = chat.busy; clear.classList.toggle('oculto', !chat.items.length || chat.busy);
     ideas.replaceChildren(...(chat.items.length ? [] : suggest.map(([q, tipo]) => h('button', { type: 'button', class: 'btn', onclick: () => solve({ q }, [{ tipo, p }]) }, q)))); const b = log.parentNode; if (b) b.scrollTop = b.scrollHeight; };
   function solve(x, list) { if (!chat.items.includes(x)) chat.items.push(x); try { x.r = list.map(k => responder(st, k)); chat.last = resumenConsulta(st, list.at(-1)); } catch (e) { console.warn(e); x.err = 'No se pudo calcular. Escribe la pregunta de otra forma.'; } chat.draw(); }
   async function ask(q) {

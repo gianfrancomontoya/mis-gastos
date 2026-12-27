@@ -16,7 +16,7 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 - Montos en céntimos enteros. Una transferencia o el pago de una tarjeta nunca es gasto.
 - Nada de scripts, fuentes ni conexiones de terceros. No tocar `js/crypto.js` sin probar que un respaldo viejo se abra.
 - Al publicar: subir `APP_VERSION` (js/app.js) y `VERSION` (sw.js) juntas; un archivo nuevo se agrega a `FILES` en `sw.js`.
-- Íconos neutros: cada uno es una página (`marea.html`…) que `tools/iconos.py` genera desde `index.html` y `manifest.webmanifest`. Si cambia uno de los dos, correrlo. El nombre que se ve antes del PIN sale de `NOMBRE`, nunca escrito a mano. En la copia para Claude, el ícono va como segundo argumento de `build-artifact.py`.
+- Íconos neutros: cada uno es una página (`marea.html`…) que `tools/iconos.py` genera desde `index.html` y `manifest.webmanifest`. Si cambia uno de los dos, correrlo. El nombre que se ve antes del PIN sale de `NOMBRE`, nunca escrito a mano. En la copia para Claude, el ícono de fábrica va como segundo argumento de `build-artifact.py`, y la persona puede cambiarlo en Ajustes (`settings.icon`).
 - La rama `main` se publica sola en GitHub Pages: lo que se sube llega al teléfono de su dueño.
 
 ## Una pantalla, un propósito
@@ -26,9 +26,19 @@ Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, com
 - Los totales y las filas muestran lo que le costó a él (`countedAmount`), nunca el total pagado por todos.
 - Una sola cifra grande por pantalla, y sin párrafos de explicación: eso vive en "Cómo funciona".
 
-- Una función vive en un solo lugar. Claude aparece solo en Reportes (preguntar, en el encabezado) y en Registrar (registrar con palabras), y solo si `sample` responde: fuera de Claude no queda ningún botón que no sirva.
+- Una función vive en un solo lugar. Claude aparece solo en el encabezado de Reportes (preguntar) y en el de Registrar (registrar con palabras), y solo si `sample` responde: fuera de Claude no queda ningún botón que no sirva.
 - Las fechas de una tarjeta salen solo de `cardCycle` (js/model.js), que usa `js/feriados.js`. Ninguna pantalla las calcula por su cuenta. La regla se prueba contra los calendarios que publica Interbank; de un banco que no la publica no se supone nada.
 - Pagar una cuota o un gasto fijo es registrar: `F.link` en `VIEWS.edit` une el movimiento con lo pendiente. `pendingFor` reconoce por nombre exacto; ante la duda no une.
+
+## Claude dentro de la app (desde la 2.11)
+Todo pasa por `js/claude.js`. La regla: **Claude interpreta y la app decide.** Se supone que algún día alguien engañará al modelo, y ese día no debe pasar nada. (OWASP LLM01:2025; Anthropic, "Mitigate jailbreaks and prompt injections".)
+- **Preguntar**: Claude devuelve una consulta de la lista `CONSULTAS` o `fuera`; `responder` la calcula con las funciones de `model.js` y arma la frase. Ningún texto que redacte la IA llega a la pantalla. Una pregunta nueva que valga la pena es una consulta más en la lista, nunca texto libre.
+- **Registrar**: Claude devuelve datos; `leerMovimientos` acepta solo categorías y cuentas que existen, fechas pasadas, hasta 20 movimientos, y descripciones y personas que la persona escribió. Un monto que no está en el texto se avisa. Se guarda solo al tocar Guardar, y se puede deshacer.
+- **Se envía lo mínimo**: la pregunta o el texto, la fecha y los nombres de categorías y cuentas. Nunca montos, saldos, descripciones, personas guardadas, celulares ni `lock`.
+- **Sin poderes**: no pasar `tools`, `webSearch` ni `images` a `sample`, ni declarar `mcp`, `artifact` u otra capacidad que deje a la página reescribirse o leer otros datos.
+- Lo escrito por personas viaja en un solo JSON, limpio de letras invisibles (`limpio`) y con largo máximo. `esOrden` corta frases dirigidas a la IA; es una ayuda, no la barrera, y no debe rechazar frases normales (`NORMALES` en `tests/casos-claude.mjs`).
+- Todo cambio aquí pasa por `tests/claude.test.mjs`, donde el modelo simulado siempre obedece al atacante. Un ataque nuevo se agrega a `tests/casos-claude.mjs`.
+- El PIN se comprueba con código antes de mostrar nada; la IA no participa y no se puede llamar con la app bloqueada.
 
 ## Sirve para cualquier persona y teléfono
 - Nada supone el nombre, el teléfono ni las cuentas de su dueño. Las instrucciones cambian con `ANDROID` e `IOS`.
