@@ -12,7 +12,7 @@ export const espera = ms => new Promise(r => setTimeout(r, ms));
 export { DbFalsa } from './db-falsa.mjs';
 
 // ---------- Abre la app ----------
-export async function abrir({ modo, db = null, url = 'http://localhost/', agente = null }) {
+export async function abrir({ modo, db = null, url = 'http://localhost/', agente = null, claude = null }) {
   const red = []; const errores = []; const archivos = []; let porElegir = null;
   const dom = new JSDOM(fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/, ''), { url, pretendToBeVisual: true });
   const w = dom.window;
@@ -40,7 +40,7 @@ export async function abrir({ modo, db = null, url = 'http://localhost/', agente
     Object.defineProperty(this, 'files', { value: a ? [{ name: a.nombre, size: a.datos.length, text: async () => a.datos }] : [] });
     this.dispatchEvent(new w.Event('change'));
   };
-  if (modo === 'claude') pon('claude', { use: async n => ({ db, user: { id: async () => 'prueba' }, downloads: { save: ({ filename, data }) => dl(filename, data) } })[n] ?? null });
+  if (modo === 'claude') pon('claude', { use: async n => ({ db, user: { id: async () => 'prueba' }, downloads: { save: ({ filename, data }) => dl(filename, data) }, sample: claude })[n] ?? null });
   else { delete globalThis.claude; if (!globalThis.indexedDB) pon('indexedDB', (await import('fake-indexeddb')).indexedDB); }
   await import(pathToFileURL(path.join(RAIZ, 'js/app.js')).href + '?v=' + Math.random());
   await espera(60);

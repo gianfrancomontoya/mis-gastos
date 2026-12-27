@@ -144,7 +144,7 @@ escribir números de tarjeta o de cuenta, o registrar algo que él no dijo.
 
 ## Exportar y llevarse los datos
 
-- **Más → Respaldo y exportar → Exportar todo (JSON)**: archivo
+- **Más → Respaldo → Exportar todo (JSON)**: archivo
   `{ "formato": "mis-gastos", "version": 1, "exportado": ..., "datos": <estado completo sin lock> }`.
   Es el estado descrito arriba, legible por cualquier programa. Desde la 2.3.0 la app también
   lo vuelve a abrir (Restaurar), y `tools/leer_exportacion.py` lo convierte en tablas CSV sin usar la app.

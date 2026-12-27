@@ -13,9 +13,9 @@ Reemplaza a Monefy.
   (el `.gitignore` los bloquea).
 
 ## Funciones
-Registro rápido (gasto, ingreso, transferencia), cuentas con saldo, divisiones y
+Registro rápido (gasto, ingreso, cuotas, dinero entre cuentas), cuentas con saldo, divisiones y
 préstamos con una lista de personas y su mensaje de WhatsApp, presupuestos mensuales, avisos en un solo lugar, gastos fijos como sugerencias que se
-confirman, reportes por mes y categoría, búsqueda y filtros, importación desde
+confirman, reportes con la evolución de seis meses y por categoría, búsqueda y filtros, importación desde
 Monefy (CSV, sin duplicar), pegado de movimientos generados por cualquier IA
 (ver `FORMATO-PEGAR.md`), respaldo cifrado, exportación completa en JSON y CSV, bloqueo con PIN y
 bloqueo automático.
@@ -29,9 +29,9 @@ y cómo registra Claude un movimiento están en `DATOS.md`.
 
 ## Usarla sin Claude
 La app no depende de Claude: es HTML, CSS y JavaScript sin compilación ni dependencias.
-1. En la versión de Claude: **Más → Respaldo y exportar → Exportar todo (JSON)**, o el respaldo cifrado.
-2. En la app independiente: crear el PIN y **Más → Respaldo y exportar → Elegir archivo de respaldo**.
-Se conserva todo. Fuera de Claude no existe "Pídele a Claude" ni el registro directo desde el chat;
+1. En la versión de Claude: **Más → Respaldo → Exportar todo (JSON)**, o el respaldo cifrado.
+2. En la app independiente: crear el PIN y **Más → Respaldo → Elegir archivo de respaldo**.
+Se conserva todo. Fuera de Claude no existen las preguntas en Reportes ni el registro directo desde el chat;
 en su lugar, **Más → Ajustes → Pegar desde tu IA** sirve con cualquier IA. Para leer los datos sin la app:
 `python3 tools/leer_exportacion.py <archivo.json> <carpeta>`.
 Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web con HTTPS.

@@ -7,9 +7,9 @@ import { abrir, espera, DbFalsa, RAIZ } from './entorno.mjs';
 import { aDocumentos, desdeDocumentos, estadoCompleto } from './datos-prueba.mjs';
 const { makeLock } = await import(pathToFileURL(path.join(RAIZ, 'js/cloud.js')).href); const lock = await makeLock('480913', 'digits');
 const B = 'data/users/prueba/mg'; const mes = new Date().toISOString().slice(0, 7);
-async function entra(st) { const a = await abrir({ modo: 'claude', db: new DbFalsa(aDocumentos({ ...st, lock })) }); await a.hasta(() => a.boton('Abrir'), 'PIN'); await a.escribe('PIN', '480913'); await a.toca('Abrir'); await a.hasta(() => a.boton('Más'), 'Inicio'); return a; }
-const VISTAS = ['Cuentas', 'Personas', 'Cuotas', 'Metas', 'Presupuestos', 'Gastos fijos', 'Respaldo y exportar', 'Ajustes', 'Categorías', 'Pegar', 'Importar historial', 'Saldos de Splitwise', 'Seguridad', 'Cómo funciona'];
-const AJUSTES = VISTAS.slice(8); const ajustes = async (a, v) => { await a.toca('Más'); await a.toca('Ajustes'); await a.toca(v); };
+async function entra(st, claude = null) { const a = await abrir({ modo: 'claude', claude, db: new DbFalsa(aDocumentos({ ...st, lock })) }); await a.hasta(() => a.boton('Abrir'), 'PIN'); await a.escribe('PIN', '480913'); await a.toca('Abrir'); await a.hasta(() => a.boton('Más'), 'Inicio'); return a; }
+const VISTAS = ['Cuentas', 'Cuotas', 'Metas', 'Presupuestos', 'Gastos fijos', 'Respaldo', 'Ajustes', 'Categorías', 'Pegar', 'Importar historial', 'Saldos de Splitwise', 'Seguridad', 'Cómo funciona'];
+const AJUSTES = VISTAS.slice(7); const ajustes = async (a, v) => { await a.toca('Más'); await a.toca('Ajustes'); await a.toca(v); };
 const avisos = async a => { a.w.document.querySelector('[aria-label^="Avisos"]').click(); await espera(5); };
 const MALO = /No pude mostrar|undefined|NaN|\[object/;
 async function recorre(a) {
@@ -63,7 +63,7 @@ test('no acepta cambiar a un PIN fácil', async () => { const a = await entra(aw
 
 test('un respaldo dañado se rechaza y los datos siguen iguales', async () => {
   const st = await estadoCompleto(); const a = await entra(st); const antes = JSON.stringify(desdeDocumentos(a.db.volcado())); const { lock: _l, ...datos } = JSON.parse(JSON.stringify(st)); datos.txns[3].type = 'raro';
-  await a.toca('Más'); await a.toca(/^Respaldo y exportar/); await a.toca('Restaurar un respaldo'); a.elegira({ nombre: 'x.json', datos: JSON.stringify({ formato: 'mis-gastos', version: 1, datos }) }); await a.toca('Elegir archivo', 60);
+  await a.toca('Más'); await a.toca(/^Respaldo/); await a.toca('Restaurar un respaldo'); a.elegira({ nombre: 'x.json', datos: JSON.stringify({ formato: 'mis-gastos', version: 1, datos }) }); await a.toca('Elegir archivo', 60);
   assert.match(a.pantalla(), /dañado \(hay movimientos/); assert.equal(a.boton('Reemplazar con este respaldo'), undefined); assert.equal(JSON.stringify(desdeDocumentos(a.db.volcado())), antes);
 });
 
@@ -94,7 +94,7 @@ test('la hoja de categorías se cierra con Escape', async () => {
 
 test('crear un respaldo pide 10 caracteres o más, dentro y fuera de Claude', async () => {
   for (const a of [await entra(await estadoCompleto()), await abrir({ modo: 'solo', url: 'http://localhost/?demo=1' })]) {
-    await a.toca('Más'); await a.toca(/^Respaldo y exportar/);
+    await a.toca('Más'); await a.toca(/^Respaldo/);
     for (const corta of ['', '123456', 'nueve 789', '          ']) { await a.escribe('Contraseña del respaldo', corta); await a.escribe('Repítela', corta); await a.toca('Crear respaldo cifrado', 30); assert.match(a.pantalla(), /Usa al menos 10 caracteres/, corta); assert.equal(a.boton('Guardar archivo de respaldo'), undefined, corta); }
     await a.escribe('Contraseña del respaldo', 'diez letra'); await a.escribe('Repítela', 'diez letra'); await a.toca('Crear respaldo cifrado'); await a.hasta(() => a.boton('Guardar archivo de respaldo'), 'respaldo creado'); assert.deepEqual(a.errores, []);
   }
@@ -102,7 +102,7 @@ test('crear un respaldo pide 10 caracteres o más, dentro y fuera de Claude', as
 
 test('un respaldo anterior con contraseña de 6 caracteres se sigue abriendo', async () => {
   const st = await estadoCompleto(); const { lock: _l, ...datos } = JSON.parse(JSON.stringify(st)); const { makeBackup } = await import(pathToFileURL(path.join(RAIZ, 'js/crypto.js')).href); const viejo = await makeBackup('corta6', datos);
-  const a = await entra(st); await a.toca('Más'); await a.toca(/^Respaldo y exportar/); await a.toca('Restaurar un respaldo'); a.elegira({ nombre: 'viejo.json', datos: viejo }); await a.toca('Elegir archivo', 60);
+  const a = await entra(st); await a.toca('Más'); await a.toca(/^Respaldo/); await a.toca('Restaurar un respaldo'); a.elegira({ nombre: 'viejo.json', datos: viejo }); await a.toca('Elegir archivo', 60);
   await a.escribe('Contraseña del respaldo', 'corta6'); await a.toca('Abrir respaldo'); await a.hasta(() => a.boton('Reemplazar con este respaldo'), 'respaldo abierto'); assert.match(a.pantalla(), new RegExp(`${datos.txns.length} movimientos`));
 });
 
@@ -140,7 +140,7 @@ test('la descripción repetida trae su categoría, y se guarda con la fecha y la
 
 test('el formulario corto sigue sirviendo para transferir entre monedas y para dividir', async () => {
   const st = await estadoCompleto(); const a = await entra(st); const doc = a.w.document; const usd = st.accounts.find(x => x.currency === 'USD' && !x.kind); const elige = async (campo, nombre) => { await abreHoja(doc, `[aria-label^="${campo}"]`); await a.toca(nombre); };
-  doc.querySelector('.tab.add').click(); await espera(5); doc.querySelector('.kind').click(); await espera(5); await a.toca('Transferencia'); await a.escribe('0', '100'); await elige('Hacia', usd.name); await a.escribe('0.00', '27.55'); await a.toca('Guardar'); await espera(60);
+  doc.querySelector('.tab.add').click(); await espera(5); doc.querySelector('.kind').click(); await espera(5); await a.toca('Entre mis cuentas'); await a.escribe('0', '100'); await elige('Hacia', usd.name); await a.escribe('0.00', '27.55'); await a.toca('Guardar'); await espera(60);
   let t = desdeDocumentos(a.db.volcado()).txns.find(x => x.type === 'transfer' && x.toAmount === 2755); assert.equal(t.amount, 10000); assert.equal(t.toAccountId, usd.id);
   doc.querySelector('.tab.add').click(); await espera(5); await a.escribe('0', '61'); await elige('Cuenta', 'Efectivo'); await a.toca('Dividir'); await a.toca('Nueva persona'); await a.escribe('Ej: Ana', 'Elena'); await a.escribe('987', '999 000 111'); await a.toca('Agregar'); await a.toca('Listo'); assert.equal(doc.querySelector('.split-row input').value, '30.50', 'se reparte solo'); await elige('Categoría', 'Comida'); await a.toca('Guardar'); await espera(60);
   t = desdeDocumentos(a.db.volcado()).txns.find(x => x.amount === 6100); assert.equal(t.split.mine, 3050); assert.deepEqual(a.db.volcado()[B].people.filter(p => p.name === 'Elena').map(p => p.phone), ['+51999000111'], 'queda guardada con su celular'); assert.deepEqual(a.errores, []);
@@ -154,7 +154,7 @@ test('los topes se ponen, cambian y quitan sin ver todas las categorías', async
 test('tocar una cuenta la muestra; editarla o ver sus movimientos queda a un toque', async () => {
   const a = await demo(); const doc = a.w.document; await a.toca('Más'); await a.toca('Cuentas'); await a.toca(/Visa Oro/);
   assert.match(a.pantalla(), /Debes/); assert.equal(doc.querySelectorAll('main input').length, 0, 'mirar no es editar'); assert.ok(doc.querySelector('.tabs'));
-  await a.toca('Ver sus movimientos'); assert.equal(doc.querySelector('h1').textContent, 'Buscar'); assert.ok(doc.querySelectorAll('.tx').length); assert.deepEqual(a.errores, []);
+  assert.equal(doc.querySelectorAll('main .tx').length, 8, 'lo último que pasó se ve ahí mismo'); await a.toca('Ver todos'); assert.equal(doc.querySelector('h1').textContent, 'Buscar'); assert.ok(doc.querySelectorAll('.tx').length); assert.deepEqual(a.errores, []);
 });
 
 // ---------- 2.6: avisos aparte, personas guardadas y Android ----------
@@ -174,7 +174,7 @@ test('la campana no llama la atención si no hay nada, y un tope pasado se avisa
 });
 
 test('gastar justo el tope dice que llegaste, no que te pasaste por 0', async () => {
-  const a = await demo(); await a.toca('Más'); await a.toca('Presupuestos'); const f = [...a.w.document.querySelectorAll('.budget')].map(x => x.textContent); assert.match(f.find(x => /Servicios/.test(x)), /Llegaste al tope/); assert.match(f.find(x => /Restaurante/.test(x)), /Te pasaste por S\/ 24\.50/); assert.doesNotMatch(a.pantalla(), /por S\/ 0\.00/);
+  const a = await demo(); await a.toca('Más'); await a.toca('Presupuestos'); const f = [...a.w.document.querySelectorAll('.budget')].map(x => x.textContent); assert.match(f.find(x => /Servicios/.test(x)), /Llegaste a tu tope de S\/ 50\.00/); assert.match(f.find(x => /Restaurante/.test(x)), /Te pasaste por S\/ 24\.50/); assert.doesNotMatch(a.pantalla(), /por S\/ 0\.00/);
   a.w.document.querySelector('.back').click(); await a.toca('Inicio'); await avisos(a); assert.doesNotMatch(a.pantalla(), /tope de Servicios/);
 });
 
@@ -184,7 +184,7 @@ test('con el celular guardado, WhatsApp abre el chat de esa persona con el mensa
 });
 
 test('un celular mal escrito no se guarda', async () => {
-  const a = await demo(); await a.toca('Más'); await a.toca('Personas'); a.w.document.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.escribe('Ej: Ana', 'Pía'); for (const mal of ['12345', '98765432a', '+51 98']) { await a.escribe('987', mal); await a.toca('Guardar'); assert.match(a.pantalla(), /Revisa el celular/, mal); }
+  const a = await demo(); await a.toca('Divisiones'); a.w.document.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.toca('Una persona'); await a.escribe('Ej: Ana', 'Pía'); for (const mal of ['12345', '98765432a', '+51 98']) { await a.escribe('987', mal); await a.toca('Guardar'); assert.match(a.pantalla(), /Revisa el celular/, mal); }
   await a.escribe('987', '51 999000222'); await a.toca('Guardar'); assert.match(a.pantalla(), /Pía999 000 222/);
 });
 
@@ -195,8 +195,8 @@ test('taxi: origen y destino en dos toques, con tus lugares', async () => {
 
 test('la cuota de una persona se puede pagar con tarjeta, y la siguiente ya lo sabe', async () => {
   const st = await estadoCompleto(); const visa = st.accounts.find(x => x.kind === 'credit'); const pl = st.plans.find(x => x.withKind === 'person' && x.dir === 'pay'); const vieja = new Date(); vieja.setMonth(vieja.getMonth() - 2); pl.firstDate = vieja.toISOString().slice(0, 8) + '05'; const a = await entra(st); const doc = a.w.document;
-  const fila = () => [...doc.querySelectorAll('.aviso')].find(x => x.textContent.includes(pl.name)); await avisos(a); fila().querySelector('.aviso-go').click(); await espera(5); const sel = doc.querySelector('main select'); assert.ok([...sel.options].some(o => o.value === visa.id)); sel.value = visa.id; sel.dispatchEvent(new a.w.Event('change')); await a.toca('Registrar', 750);
-  fila().querySelector('.aviso-go').click(); await espera(60); const t = desdeDocumentos(a.db.volcado()).txns.filter(x => x.source === 'cuotas' && x.person === pl.person); assert.equal(t.length, 2); assert.ok(t.every(x => x.accountId === visa.id && x.note === pl.name && x.type === 'expense')); assert.deepEqual(a.errores, []);
+  const fila = () => [...doc.querySelectorAll('.aviso')].find(x => x.textContent.includes(pl.name)); await avisos(a); fila().querySelector('.aviso-go').click(); await espera(5); assert.match(doc.querySelector('.enlace').textContent, /Cuota 1 de 6/); await abreHoja(doc, '[aria-label^="Cuenta"]'); await a.toca(visa.name); await a.toca('Guardar', 750);
+  fila().querySelector('.aviso-go').click(); await espera(60); const t = desdeDocumentos(a.db.volcado()).txns.filter(x => x.source === 'cuotas' && x.person === pl.person); assert.equal(t.length, 2); assert.ok(t.every(x => x.accountId === visa.id && x.note === pl.name && x.type === 'expense')); assert.deepEqual(Object.keys(a.db.volcado()[B].plans.find(x => x.id === pl.id).paid), ['0', '1']); assert.deepEqual(a.errores, []);
 });
 
 test('el patrimonio muestra aparte lo que te deben', async () => {
@@ -208,7 +208,7 @@ test('en Android: instrucciones de Chrome, sin iPhone ni Safari en ninguna panta
   const db = await import(pathToFileURL(path.join(RAIZ, 'js/db.js')).href); await db.wipe(); const b = await abrir({ modo: 'solo', agente: PIXEL }); await b.hasta(() => b.boton('Crear mi bóveda'), 'bienvenida'); assert.match(b.pantalla(), /En Chrome toca ⋮/); assert.doesNotMatch(b.pantalla(), /Safari|iPhone|iCloud/);
   let pedido = 0; const ev = new b.w.Event('beforeinstallprompt', { cancelable: true }); ev.prompt = async () => { pedido++; }; b.w.dispatchEvent(ev); assert.equal(ev.defaultPrevented, true); await b.toca('Instalar en este teléfono'); assert.equal(pedido, 1);
   await b.escribe('Mínimo 6', '739204'); await b.escribe('Repite', '739204'); await b.toca('Crear mi bóveda'); await b.hasta(() => b.boton('Anotar un gasto'), 'Inicio vacío'); await avisos(b); assert.match(b.pantalla(), /Instala la app/); b.w.document.querySelector('.back').click(); await espera(5);
-  for (const v of ['Cuentas', 'Personas', 'Respaldo y exportar']) { await b.toca('Más'); await b.toca(new RegExp('^' + v)); assert.doesNotMatch(b.pantalla(), /Safari|iPhone/, v); } for (const v of AJUSTES) { await ajustes(b, new RegExp('^' + v)); assert.doesNotMatch(b.pantalla(), /Safari|iPhone/, v); } assert.deepEqual(b.errores, []); await db.wipe();
+  for (const v of ['Cuentas', 'Cuotas', 'Respaldo']) { await b.toca('Más'); await b.toca(new RegExp('^' + v)); assert.doesNotMatch(b.pantalla(), /Safari|iPhone/, v); } for (const v of AJUSTES) { await ajustes(b, new RegExp('^' + v)); assert.doesNotMatch(b.pantalla(), /Safari|iPhone/, v); } assert.deepEqual(b.errores, []); await db.wipe();
 });
 
 test('en Android: el botón Atrás cierra la hoja, vuelve de pantalla y recién en Inicio sale', async () => {
@@ -228,4 +228,67 @@ test('"Deshacer" una carga caduca: nunca borra un historial que ya se usa', asyn
 test('Splitwise no supone quién eres: lo eliges una vez', async () => {
   const a = await demo(); await ajustes(a, 'Saldos de Splitwise'); const csv = 'Date,Description,Category,Cost,Currency,Ana,Pía\n2026-12-01,Cena,Food,10.00,PEN,5.00,-5.00\n,Total balance,,,PEN,5.00,-5.00\n'; a.elegira({ nombre: 'x.csv', datos: csv }); await a.toca('Elegir archivo de Splitwise', 40); assert.equal(a.boton('Registrar este saldo'), undefined);
   const s = a.w.document.querySelector('main select'); s.value = 'Pía'; s.dispatchEvent(new a.w.Event('change')); await espera(5); assert.match(a.pantalla(), /Le debes S\/ 5\.00 a Ana/); await a.toca('Registrar este saldo'); await ajustes(a, 'Saldos de Splitwise'); a.elegira({ nombre: 'x.csv', datos: csv }); await a.toca('Elegir archivo de Splitwise', 40); assert.equal(a.w.document.querySelector('main select').value, 'Pía');
+});
+
+// ---------- Reportes, cuotas desde Registrar y Claude donde hace falta ----------
+const nuevo = async a => { a.w.document.querySelector('.tab.add').click(); await espera(5); };
+const chipDe = (doc, t) => [...doc.querySelectorAll('.hints .chip')].find(x => x.textContent.includes(t));
+
+test('Reportes: la evolución está en el primer bloque, se cambia de mes tocándola y no hay otra pantalla', async () => {
+  const a = await demo(); const doc = a.w.document; await a.toca('Reportes'); const uno = doc.querySelector('main .card'); assert.ok(uno.querySelectorAll('.evo-g').length >= 4); assert.match(uno.textContent, /Gastaste/); assert.match(uno.querySelector('.veredicto').textContent, /(más|menos|mismo) que en \p{L}+ a estas alturas\./u); assert.equal(doc.querySelectorAll('.gastado strong').length, 1); assert.doesNotMatch(a.pantalla(), /Tu evolución/);
+  const h0 = doc.querySelector('h1').textContent; [...doc.querySelectorAll('.evo-g')].at(-2).dispatchEvent(new a.w.MouseEvent('click', { bubbles: true })); await espera(5); assert.notEqual(doc.querySelector('h1').textContent, h0); assert.equal([...doc.querySelectorAll('.evo-g')].at(-2).getAttribute('aria-pressed'), 'true', 'las barras no se mueven'); assert.doesNotMatch(doc.querySelector('.veredicto').textContent, /a estas alturas/);
+  [...doc.querySelectorAll('.duo button')].find(x => x.textContent.startsWith('Ingresó')).click(); await espera(5); assert.ok(doc.querySelectorAll('.tx').length); assert.equal(doc.querySelectorAll('.tx-a:not(.pos)').length, 0, 'solo ingresos'); doc.querySelector('.back').click(); await espera(5);
+  assert.equal(doc.querySelector('.pregunta'), null, 'fuera de Claude no hay un botón que no sirve'); await nuevo(a); assert.equal(a.boton('O cuéntaselo a Claude'), undefined); assert.deepEqual(a.errores, []);
+});
+
+test('Claude responde dentro de Reportes, recuerda la charla y recibe solo tu parte', async () => {
+  const pedidos = []; const claude = async (turnos, o) => { pedidos.push(turnos); o.onText({ text: 'Pens', delta: 'Pens' }); return { text: `<b>Respuesta ${pedidos.length}</b>`, truncated: false }; };
+  const a = await entra(await estadoCompleto(), claude); const doc = a.w.document; assert.doesNotMatch(a.pantalla(), /Claude/); assert.equal(doc.querySelector('[aria-label*="Claude"]'), null, 'Inicio queda limpio'); await a.toca('Reportes'); await a.toca('¿Dónde puedo recortar?', 40);
+  assert.equal(doc.querySelector('h1').textContent, doc.querySelector('.evo-g.on').getAttribute('aria-label').split(' ')[0].replace(/^./, c => c.toUpperCase()), 'sigue en Reportes'); assert.equal(doc.querySelector('.charla .ella').textContent, '<b>Respuesta 1</b>', 'se muestra como texto');
+  await a.escribe('Pregúntale a Claude', '¿y en taxi?'); doc.querySelector('.enviar').click(); await espera(40); assert.equal(pedidos[1].length, 3); assert.equal(pedidos[1][2].content, '¿y en taxi?'); const datos = pedidos[0][0].content; assert.match(datos, /Está mirando/); assert.match(datos, /Pizza con Luis y Ana \[Restaurante\] S\/ 30\.00/); assert.doesNotMatch(datos, /480913|hash|salt|202555/);
+  await a.toca('Borrar conversación'); assert.equal(doc.querySelectorAll('.charla p').length, 0); assert.deepEqual(a.errores, []);
+});
+
+test('si Claude falla, lo dice ahí mismo y se puede volver a preguntar', async () => {
+  let mal = true; const claude = async () => { if (mal) throw Object.assign(new Error('x'), { code: 'rate_limited' }); return { text: 'Ya' }; }; const a = await entra(await estadoCompleto(), claude); await a.toca('Reportes'); await a.toca('¿Dónde puedo recortar?', 30); assert.match(a.pantalla(), /Claude está ocupado/); mal = false; await a.escribe('Pregúntale a Claude', 'otra vez'); a.w.document.querySelector('.enviar').click(); await espera(30); assert.match(a.pantalla(), /otra vezYa/);
+});
+
+test('contarle un gasto a Claude vive en Registrar y siempre se revisa antes de guardar', async () => {
+  const claude = async () => ({ text: '' }); claude.json = async () => ({ lineas: ['hoy | gasto | 20 | Taxi | Yape | Taxi', 'hoy | gasto | 15 | Comida | Yape | Almuerzo'], nota: '' }); const st = await estadoCompleto(); const a = await entra(st, claude); await nuevo(a); await a.toca('O cuéntaselo a Claude'); await a.escribe('Gasté 20', '20 en taxi y 15 de almuerzo'); await a.toca('Preparar', 40);
+  assert.match(a.pantalla(), /2 listos para guardar/); const n = () => desdeDocumentos(a.db.volcado()).txns.length; assert.equal(n(), st.txns.length); await a.toca('Guardar 2', 60); assert.equal(n(), st.txns.length + 2); assert.equal(a.w.document.querySelector('h1').textContent, 'Mis Gastos'); assert.deepEqual(a.errores, []);
+});
+
+test('pagar una cuota desde Registrar: un toque llena todo, y no queda pendiente en Avisos', async () => {
+  const st = await estadoCompleto(); const pl = st.plans.find(x => x.name === 'Celular'); const a = await entra(st); const doc = a.w.document; await nuevo(a); chipDe(doc, 'Celular 1/6').click(); await espera(5);
+  assert.equal(doc.querySelector('input.amount').value, '150.00'); assert.equal(doc.querySelector('input.desc').value, 'Celular'); assert.match(doc.querySelector('.enlace').textContent, /Cuota 1 de 6 · Rosa/); await a.toca('Guardar', 60); const t = desdeDocumentos(a.db.volcado()).txns.find(x => x.note === 'Celular'); assert.equal(t.source, 'cuotas'); assert.equal(t.person, 'Rosa'); assert.equal(a.db.volcado()[B].plans.find(x => x.id === pl.id).paid[0].txnId, t.id);
+  assert.match([...doc.querySelectorAll('.tx')].find(x => x.textContent.includes('Celular')).textContent, /Cuota 1 de 6/); await avisos(a); assert.equal([...doc.querySelectorAll('.aviso')].some(x => x.textContent.includes('Celular')), false); assert.deepEqual(a.errores, []);
+});
+
+test('escribir el nombre de una cuota o de un gasto fijo los une solos, y se puede decir que no', async () => {
+  const st = await estadoCompleto(); st.recurring[0].paused = false; st.recurring[0].done = []; const a = await entra(st); const doc = a.w.document; const escribe = async v => { const i = doc.querySelector('input.desc'); i.value = v; i.dispatchEvent(new a.w.Event('input', { bubbles: true })); await espera(5); };
+  await nuevo(a); await a.escribe('0', '95'); await escribe('Internet'); assert.match(doc.querySelector('.enlace').textContent, /Gasto fijo de/); assert.equal(doc.querySelector('input.amount').value, '95', 'respeta lo que escribiste'); await escribe('Internet del vecino'); assert.equal(doc.querySelector('.enlace'), null); await escribe('internet'); await a.toca('Guardar', 60); assert.deepEqual(a.db.volcado()[B].recurring[0].done, [mes]);
+  await nuevo(a); await a.escribe('0', '30'); await escribe('Funda celular'); assert.equal(doc.querySelector('.enlace'), null, 'una funda no es la cuota'); await escribe('Cuota celular'); assert.ok(doc.querySelector('.enlace')); doc.querySelector('[aria-label="No es eso"]').click(); await espera(5); await escribe('Celular'); assert.equal(doc.querySelector('.enlace'), null);
+  await a.toca('Guardar', 60); assert.deepEqual(a.db.volcado()[B].plans.find(x => x.name === 'Celular').paid, {}); assert.deepEqual(a.errores, []);
+});
+
+test('comprar en cuotas desde Registrar: no cuenta como gasto hasta pagar cada una', async () => {
+  const st = await estadoCompleto(); const visa = st.accounts.find(x => x.kind === 'credit'); const a = await entra(st); const doc = a.w.document; const n = st.txns.length; await nuevo(a); await a.escribe('0', '1000'); await a.escribe('¿En qué gastaste?', 'Refrigeradora'); await abreHoja(doc, '[aria-label^="Categoría"]'); await a.toca('Casa'); await a.toca('En cuotas'); await a.toca('3'); assert.equal([...doc.querySelectorAll('.sheet input')].some(i => i.placeholder === '333.33'), true); await a.toca('Listo');
+  assert.match(doc.querySelector('.enlace').textContent, /3 cuotas de S\/ 333\.33/); await a.escribe('0', '1200'); assert.match(doc.querySelector('.enlace').textContent, /3 cuotas de S\/ 400\.00/); await a.toca('Guardar', 60); const pl = a.db.volcado()[B].plans.at(-1); assert.deepEqual([pl.name, pl.n, pl.per, pl.lastPer, pl.accountId, pl.dir], ['Refrigeradora', 3, 40000, undefined, visa.id, 'pay']); assert.equal(desdeDocumentos(a.db.volcado()).txns.length, n); assert.equal(doc.querySelector('h1').textContent, 'Refrigeradora'); assert.deepEqual(a.errores, []);
+});
+
+test('lo que te pagan: ni la cuota de otro ni una deuda se anotan como ingreso', async () => {
+  const st = await estadoCompleto(); const a = await entra(st); const doc = a.w.document; await nuevo(a); doc.querySelector('.kind').click(); await espera(5); await a.toca('Ingreso'); assert.ok(chipDe(doc, 'Me pagó Luis')); chipDe(doc, 'Bici 1/3').click(); await espera(5); assert.match(doc.querySelector('.enlace').textContent, /No cuenta como ingreso/); assert.equal(doc.querySelector('[aria-label^="Categoría"]'), null); await a.toca('Guardar', 60);
+  const t = desdeDocumentos(a.db.volcado()).txns.find(x => x.note === 'Bici'); assert.equal(t.type, 'reimburse'); assert.equal(t.categoryId, undefined); assert.ok(a.db.volcado()[B].plans.find(x => x.name === 'Bici').paid[0].txnId); await espera(300); await nuevo(a); doc.querySelector('.kind').click(); await espera(5); await a.toca('Ingreso'); chipDe(doc, 'Me pagó Luis').click(); await espera(5); assert.equal(doc.querySelector('h1').textContent, 'Luis te pagó'); assert.deepEqual(a.errores, []);
+});
+
+test('un gasto anotado antes se puede unir a su cuota, y borrar un gasto fijo lo devuelve a Avisos', async () => {
+  const st = await estadoCompleto(); st.recurring[0].paused = false; st.recurring[0].done = [mes]; const hoy = `${mes}-01`; const g = (id, note, source) => st.txns.push({ id, type: 'expense', amount: 15000, date: new Date().toISOString().slice(0, 10), accountId: st.accounts[0].id, categoryId: st.categories[0].id, note, source, createdAt: '2099' }); g('suelto', 'Celular', 'claude'); g('fijo', 'Internet', 'fijo'); assert.ok(hoy);
+  const a = await entra(st); const doc = a.w.document; const abre = async t => { [...doc.querySelectorAll('.tx')].find(x => x.textContent.includes(t)).click(); await espera(5); }; await abre('Celular'); chipDe(doc, '¿Es la cuota 1 de 6').click(); await espera(5); await a.toca('Guardar cambios', 60); assert.equal(a.db.volcado()[B].plans.find(x => x.name === 'Celular').paid[0].txnId, 'suelto');
+  await abre('Internet'); await a.toca('Borrar movimiento'); await a.toca('Borrar', 60); assert.deepEqual(a.db.volcado()[B].recurring[0].done, []); assert.deepEqual(a.errores, []);
+});
+
+test('entre tus cuentas: pagar la tarjeta es un toque', async () => { const a = await demo(); const doc = a.w.document; await nuevo(a); doc.querySelector('.kind').click(); await espera(5); await a.toca('Entre mis cuentas'); chipDe(doc, 'Pagar Visa Oro').click(); await espera(5); assert.match(doc.querySelector('[aria-label^="Hacia"]').textContent, /Visa Oro/); assert.equal(doc.querySelector('input.desc').value, 'Pago tarjeta Visa Oro'); assert.ok(Number(doc.querySelector('input.amount').value) > 0); });
+
+test('Divisiones reúne a toda tu gente, y anotar una deuda vuelve sola', async () => {
+  const a = await demo(); const doc = a.w.document; await a.toca('Divisiones'); assert.match(a.pantalla(), /Sin deudasRRosaSin celular/); doc.querySelector('[aria-label="Agregar"]').click(); await espera(5); await a.toca('Una deuda'); await a.toca('Elige a la persona'); await a.toca('RRosa'); await a.escribe('0.00', '12'); await a.toca('Guardar'); assert.equal(doc.querySelector('h1').textContent, 'Divisiones'); assert.match(a.pantalla(), /Rosa te debe S\/ 12\.00/); assert.deepEqual(a.errores, []);
 });

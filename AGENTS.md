@@ -20,10 +20,13 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 
 ## Una pantalla, un propósito
 Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, comprobar que ayuda a su propósito; si no, va a un toque de distancia (detalle, hoja o bloque cerrado con `fold`).
-- Inicio: cuánto tengo y en qué se va el mes (disponible, gastado y la lista). Avisos (campana): lo que falta hacer, y nada de eso en Inicio; cada aviso trae el botón que lo resuelve. Buscar (lupa): encontrar un movimiento. Registrar: anotar en segundos. Divisiones: quién me debe. Personas: guardar con quién divide. Reportes: en qué se va el dinero este mes. Más: llegar a lo que no se usa a diario. Cuentas: cuánto tengo y dónde.
+- Inicio: cuánto tengo y en qué se va el mes (disponible, gastado y la lista). Avisos (campana): lo que falta hacer, y nada de eso en Inicio; cada aviso trae el botón que lo resuelve. Buscar (lupa): encontrar un movimiento. Registrar: anotar en segundos todo lo que mueve dinero (gasto, ingreso, cuota, compra en cuotas, pago de tarjeta). Divisiones: quién me debe, y mi gente. Reportes: cuánto gasté, si voy mejor o peor, en qué se fue y, dentro de Claude, preguntar ahí mismo. Más: llegar a lo que no se usa a diario. Cuentas: cuánto tengo y dónde.
 - Que la persona no piense: lo que la app ya sabe se propone o se llena solo (descripciones, lugares, reparto, cuenta de la última cuota), y lo que registra con un toque se puede deshacer.
 - Los totales y las filas muestran lo que le costó a él (`countedAmount`), nunca el total pagado por todos.
 - Una sola cifra grande por pantalla, y sin párrafos de explicación: eso vive en "Cómo funciona".
+
+- Una función vive en un solo lugar. Claude aparece solo en Reportes (preguntar) y en Registrar (contarle un gasto), y solo si `sample` responde: fuera de Claude no queda ningún botón que no sirva.
+- Pagar una cuota o un gasto fijo es registrar: `F.link` en `VIEWS.edit` une el movimiento con lo pendiente. `pendingFor` reconoce por nombre exacto; ante la duda no une.
 
 ## Sirve para cualquier persona y teléfono
 - Nada supone el nombre, el teléfono ni las cuentas de su dueño. Las instrucciones cambian con `ANDROID` e `IOS`.

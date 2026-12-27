@@ -9,7 +9,7 @@ const { makeLock } = await import(pathToFileURL(path.join(RAIZ, 'js/cloud.js')).
 st.lock = await makeLock('480913', 'digits');
 const a = await abrir({ modo: 'claude', db: new DbFalsa(aDocumentos(st)) });
 await a.hasta(() => a.boton('Abrir'), 'pantalla de PIN'); await a.escribe('PIN', '480913'); await a.toca('Abrir');
-await a.hasta(() => a.boton('Más'), 'Inicio'); await a.toca('Más'); await a.toca(/^Respaldo y exportar/);
+await a.hasta(() => a.boton('Más'), 'Inicio'); await a.toca('Más'); await a.toca(/^Respaldo/);
 await a.toca('Exportar todo (JSON)', 80); await a.toca('Exportar movimientos (CSV)', 80);
 await a.escribe('Contraseña del respaldo', 'frase de prueba larga'); await a.escribe('Repítela', 'frase de prueba larga'); await a.toca('Crear respaldo cifrado');
 await a.hasta(() => a.boton('Guardar archivo de respaldo'), 'respaldo listo'); await a.toca('Guardar archivo de respaldo', 80);

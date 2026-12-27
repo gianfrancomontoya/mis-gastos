@@ -128,10 +128,16 @@ export function monthTotals(st, mk) {
   return { exp, inc, byCat };
 }
 
-export function incomeByCat(st, mk) {
-  const byCat = {};
-  for (const t of st.txns) if (t.type === 'income' && monthKey(t.date) === mk) byCat[t.categoryId] = (byCat[t.categoryId] || 0) + toPEN(st, t, t.amount);
-  return byCat;
+// ¿Mejor o peor que el mes anterior? El mes en curso se compara hasta el mismo día, para no enfrentar 10 días con 30.
+// `why` es la categoría que más explica la diferencia, si va en el mismo sentido.
+export function compareMonth(st, mk, ref = today()) {
+  const pm = shiftMonth(mk, -1), running = mk === monthKey(ref); const day = running ? ref.slice(8) : '31';
+  const now = {}, before = {}; let a = 0, b = 0;
+  for (const t of st.txns) { if (t.type !== 'expense' || t.date.slice(8) > day) continue; const m = monthKey(t.date); if (m !== mk && m !== pm) continue;
+    const v = toPEN(st, t, countedAmount(t)); if (m === mk) { a += v; now[t.categoryId] = (now[t.categoryId] || 0) + v; } else { b += v; before[t.categoryId] = (before[t.categoryId] || 0) + v; } }
+  const diff = a - b; let why = null;
+  for (const id of new Set([...Object.keys(now), ...Object.keys(before)])) { const d = (now[id] || 0) - (before[id] || 0); if (Math.sign(d) === Math.sign(diff) && (!why || Math.abs(d) > Math.abs(why.diff))) why = { id, diff: d }; }
+  return { prev: pm, running, before: b, diff, same: b > 0 && Math.abs(diff) < b * 0.03, why };
 }
 
 // Gastar justo el tope no es pasarse: 'full' es llegar, 'over' es gastar de más.
@@ -382,6 +388,28 @@ export function planCuotas(pl) {
 }
 export function planRemaining(pl) { return planCuotas(pl).filter(c => !c.paid).reduce((s, c) => s + c.amount, 0); }
 export function planPaidCount(pl) { return planCuotas(pl).filter(c => c.paid).length; }
+export const nextCuota = pl => planCuotas(pl).find(c => !c.paid) || null;
+// Reparte un total en n cuotas; la última lleva la diferencia de céntimos
+export function splitTotal(total, n) { const per = Math.round(total / n), last = total - per * (n - 1); return last === per ? { per } : { per, lastPer: last }; }
+// Cuándo te cobran la primera cuota de algo comprado ese día: en el pago que sigue al próximo corte de la tarjeta, o un mes después
+export function firstCuotaDate(acc, date) {
+  if (acc?.kind !== 'credit' || !acc.closeDay || !acc.dueDay) return clampDay(shiftMonth(monthKey(date), 1), Number(date.slice(8)));
+  let mk = monthKey(date); if (clampDay(mk, acc.closeDay) < date) mk = shiftMonth(mk, 1);
+  return clampDay(acc.dueDay > acc.closeDay ? mk : shiftMonth(mk, 1), acc.dueDay);
+}
+// De qué cuota es un movimiento ya registrado
+export function cuotaOf(st, txnId) { for (const pl of st.plans || []) for (const [i, x] of Object.entries(pl.paid || {})) if (x?.txnId === txnId) return { pl, i: Number(i) }; return null; }
+// ¿Lo que se está anotando es una cuota o un gasto fijo que falta pagar? Se reconoce por el nombre. Así no queda repetido en Avisos.
+export function pendingFor(st, note, type, date) {
+  // "Laptop", "Cuota 6 de laptop" o "Pago laptop" son la cuota; "Funda laptop" es otro gasto
+  const bare = x => norm(x).replace(/\b(cuota|cuotas|pago|pague|mensualidad)\b|\b\d+\s*(\/|de)\s*\d+\b|\b\d+\b/g, ' ').replace(/^\s*(de|del|la|el)\s+/g, ' ').replace(/^\s*(de|del|la|el)\s+/g, ' ').replace(/\s+/g, ' ').trim();
+  const k = norm(note), kb = bare(note); const named = name => { const n = norm(name); return !!n && (k === n || (!!kb && kb === bare(name))); };
+  for (const pl of st.plans || []) { if ((pl.dir === 'receive') !== (type === 'income') || !named(pl.name)) continue; const c = nextCuota(pl); if (c && c.date <= addDays(date, 25)) return { plan: pl.id, i: c.i }; }
+  if (type !== 'expense') return null;
+  const mk = monthKey(date); const free = (r, m) => !(r.startMonth && m < r.startMonth) && !(r.done || []).includes(m) && !(r.skipped || []).includes(m);
+  for (const r of st.recurring || []) if (!r.paused && named(r.name)) { const late = recurringDue(st, date).find(d => d.r === r); if (late) return { rec: r.id, month: late.month }; if (free(r, mk)) return { rec: r.id, month: mk }; }
+  return null;
+}
 export function planLabel(pl) { return pl.withKind === 'card' ? pl.name : `${pl.name} · ${pl.person}`; }
 // Cuotas pendientes que ya tocan (o tocan en 3 días): la más antigua sin pagar de cada plan
 export function cuotasDue(st, ref = today()) {

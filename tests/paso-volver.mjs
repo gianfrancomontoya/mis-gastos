@@ -5,7 +5,7 @@ import { abrir, DbFalsa, espera } from './entorno.mjs';
 const [,, dir, archivo] = process.argv; const db = new DbFalsa();
 const a = await abrir({ modo: 'claude', db });
 await a.hasta(() => a.boton('Crear mi PIN y empezar'), 'bienvenida'); await a.escribe('Mínimo 6', '480913'); await a.escribe('Repite', '480913'); await a.toca('Crear mi PIN y empezar');
-await a.hasta(() => a.boton('Más'), 'Inicio'); await a.toca('Más'); await a.toca(/^Respaldo y exportar/); await a.toca('Restaurar un respaldo');
+await a.hasta(() => a.boton('Más'), 'Inicio'); await a.toca('Más'); await a.toca(/^Respaldo/); await a.toca('Restaurar un respaldo');
 a.elegira({ nombre: archivo, datos: fs.readFileSync(path.join(dir, archivo), 'utf8') }); await a.toca('Elegir archivo', 80);
 await a.hasta(() => a.boton('Reemplazar con este respaldo'), 'contenido'); await a.toca('Reemplazar con este respaldo'); await a.toca('Reemplazar'); await espera(400);
 // Un movimiento que Claude registra desde el chat (receta de DATOS.md) debe aparecer en la app abierta
