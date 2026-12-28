@@ -52,7 +52,7 @@ function dialog(msg, { ok, cancel = 'Cancelar', danger = /borrar|quitar|eliminar
     const inp = input !== null ? h('input', { type: 'text', inputmode: 'decimal', value: input }) : null;
     const close = v => { ov.classList.add('out'); setTimeout(() => ov.remove(), 160); try { prev?.focus?.({ preventScroll: true }); } catch {} res(v); syncHistory(); };
     const okBtn = btn(ok, () => close(inp ? inp.value : true), danger ? 'danger-solid' : 'primary');
-    const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(inp ? null : false); } },
+    const ov = h('div', { class: 'modal' + (inp ? ' arriba' : ''), onclick: e => { if (e.target === ov) close(inp ? null : false); } },
       h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, h('p', null, msg), inp, h('div', { class: 'row gap' }, btn(cancel, () => close(inp ? null : false)), okBtn)));
     ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(inp ? null : false); if (e.key === 'Enter' && inp) close(inp.value); });
     ov.close = () => close(inp ? null : false); document.body.appendChild(ov); (inp || okBtn).focus(); syncHistory();
@@ -60,6 +60,27 @@ function dialog(msg, { ok, cancel = 'Cancelar', danger = /borrar|quitar|eliminar
 }
 const confirmBox = msg => dialog(msg);
 const textBox = (msg, value = '') => dialog(msg, { ok: 'Guardar', input: value, danger: false });
+// ---------- Teclado del teléfono ----------
+// En el iPhone (y en Chrome para Android desde la versión 108) el teclado se pone encima y no achica la página: lo fijo abajo queda tapado.
+// Dentro de Claude la app vive en un recuadro que tampoco se entera, así que no se mide el teclado: se cuenta con que ocupa la mitad de abajo.
+// Por eso toda hoja donde se escribe (`.arriba`) nace pegada arriba y, mientras se escribe, cabe entera en la mitad de arriba con sus botones.
+const touch = () => matchMedia('(pointer: coarse)').matches;
+const isText = el => !!el?.matches?.('textarea, input') && !el.readOnly && !['date', 'checkbox', 'radio', 'file', 'color', 'range', 'button', 'hidden'].includes(el.type);
+let touchedAt = 0, typingOff = null;
+document.addEventListener('pointerdown', () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+function startTyping(el) { if (!isText(el) || !touch()) return; clearTimeout(typingOff); document.body.classList.add('escribiendo'); setTimeout(() => reveal(el), 350); }
+document.addEventListener('focusin', e => { if (Date.now() - touchedAt < 1000) startTyping(e.target); }); // sin un toque, el iPhone enfoca pero no abre el teclado
+document.addEventListener('click', e => { if (!document.body.classList.contains('escribiendo')) startTyping(e.target); });
+// Al soltar se espera un momento: si el botón se moviera antes de terminar el toque, el toque se perdería
+document.addEventListener('focusout', () => { clearTimeout(typingOff); typingOff = setTimeout(() => { if (!isText(document.activeElement)) document.body.classList.remove('escribiendo'); }, 300); });
+// Deja el campo, y el botón de su formulario si cabe, en la mitad de arriba. Si el teléfono ya lo acomodó, no hace nada.
+function reveal(el) {
+  if (!el.isConnected || document.activeElement !== el) return; const f = el.getBoundingClientRect(), box = el.closest('.sheet-b');
+  if (box) { const b = box.getBoundingClientRect(); if (f.bottom > b.bottom - 6) box.scrollTop += f.bottom - b.bottom + 12; else if (f.top < b.top) box.scrollTop -= b.top - f.top + 6; return; }
+  if (el.closest('.modal') || window.visualViewport?.offsetTop > 0) return;
+  const free = window.innerHeight * .5, next = el.closest('.card, form')?.querySelector('.btn.primary')?.getBoundingClientRect(), end = next && next.bottom > f.bottom && next.bottom - f.top < free - 96 ? next.bottom : f.bottom;
+  const by = Math.min(end + 12 - free, f.top - 84); if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
+}
 // ---------- Botón Atrás del teléfono ----------
 // En Android el botón (o gesto) Atrás tiene que cerrar la hoja o volver una pantalla, no salir de la app. Se guarda un paso del
 // historial por cada nivel abierto. Dentro de Claude el historial es de la página de Claude: ahí no se toca.
@@ -397,7 +418,7 @@ function codeCard(d, code, done) {
 }
 async function giveCode(d, pin) { // el PIN ya quedó guardado: si esto falla, se entra igual y el código queda pendiente en Avisos
   const code = newCode(); try { await d.makeRec(pin, code); } catch (e) { console.error(e); render(); toast('Falta tu código de recuperación: créalo desde Avisos.', 'bad'); return; }
-  resetIdle(); frontPage(d, NOMBRE, codeCard(d, code, () => { ui.tab = 'home'; ui.stack = []; render(); toast('Listo. Tu app está protegida.'); })); }
+  resetIdle(); frontPage(d, NOMBRE, codeCard(d, code, () => { ui.tab = 'home'; ui.stack = []; render(); window.scrollTo(0, 0); toast('Listo. Tu app está protegida.'); })); }
 
 // Propósito: entrar. Dice qué versión es y qué hacer si no recuerdas el PIN.
 function lockScreen(d, reason) {
@@ -407,7 +428,7 @@ function lockScreen(d, reason) {
     if (go.disabled || !p.value) return; go.disabled = true; // un intento a la vez: varios Enter seguidos no se saltan la espera
     const a = await d.attempts(); if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${secs(a)} s.`; go.disabled = false; return; }
     go.textContent = 'Abriendo…'; err.textContent = '';
-    if (await d.open(p.value)) { p.value = ''; await d.setAttempts({ fails: 0, until: 0 }); resetIdle(); render(); return; }
+    if (await d.open(p.value)) { p.value = ''; await d.setAttempts({ fails: 0, until: 0 }); resetIdle(); render(); window.scrollTo(0, 0); return; }
     a.fails = (a.fails || 0) + 1; if (a.fails >= 5) a.until = Date.now() + Math.min(3600, 30 * 2 ** (a.fails - 5)) * 1000; await d.setAttempts(a);
     err.textContent = a.fails >= 5 ? `PIN incorrecto. Espera ${secs(a)} s para reintentar.` : `PIN incorrecto (${a.fails} de 5 intentos antes de esperar).`;
     p.value = ''; go.disabled = false; go.textContent = 'Abrir'; p.focus();
@@ -693,7 +714,7 @@ function catSheet(type, current, onPick, title = 'Categoría') {
   for (const t of st.txns) if (t.date >= since && t.categoryId) usage[t.categoryId] = (usage[t.categoryId] || 0) + 1;
   const list = activeCats(type).slice().sort((a, b) => (usage[b.id] || 0) - (usage[a.id] || 0) || a.name.localeCompare(b.name, 'es'));
   const ov = sheet(title, finder(list, c => c.name, c => catBtn(c, c.id === current, () => { ov.close(); onPick(c.id); }), { label: 'Buscar categoría', cls: 'catgrid', none: 'Ninguna categoría con ese nombre.' }),
-    { full: true, top: addBtn(`Nueva categoría de ${type === 'income' ? 'ingreso' : 'gasto'}`, () => { ov.close(); go('categoryEdit', { type }); }) });
+    { full: true, write: true, top: addBtn(`Nueva categoría de ${type === 'income' ? 'ingreso' : 'gasto'}`, () => { ov.close(); go('categoryEdit', { type }); }) });
 }
 // Hoja con una lista corta para elegir una opción: [{ label, ic, on, pick, extra }]
 function pickSheet(title, items) {
@@ -704,13 +725,15 @@ function pickSheet(title, items) {
 }
 // Hoja inferior genérica: título y botones fijos, y solo el contenido se desplaza. Cierra con la X, tocando afuera o con Escape.
 // `top`: lo que queda fijo bajo el título; `foot`: lo que queda fijo abajo; `full`: alto constante, para que filtrar no la mueva.
-function sheet(title, content, { top = null, foot = null, full = false } = {}) {
+// `write`: se escribirá en ella aunque al abrir aún no haya un campo. Con un campo a la vista se detecta sola.
+function sheet(title, content, { top = null, foot = null, full = false, write = false } = {}) {
   const prev = document.activeElement;
   const ov = h('div', { class: 'modal' }, h('div', { class: 'sheet tall' + (full ? ' full' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'sheet-h' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Cerrar', onclick: () => ov.close() }, glyph('x'))), top, h('div', { class: 'sheet-b' }, content), foot ? h('div', { class: 'sheet-f' }, foot) : null));
   ov.close = () => { if (ov._c) return; ov._c = 1; ov.classList.add('out'); setTimeout(() => ov.remove(), 160); try { prev?.focus?.({ preventScroll: true }); } catch {} syncHistory(); };
   ov.addEventListener('click', e => { if (e.target === ov) ov.close(); });
   ov.addEventListener('keydown', e => { if (e.key === 'Escape') ov.close(); });
+  if (write || [...ov.querySelectorAll('input, textarea')].some(isText)) ov.classList.add('arriba');
   document.body.appendChild(ov); syncHistory();
   try { ov.querySelector('.sheet-h button').focus({ preventScroll: true }); } catch {} // sin foco dentro, Escape no llega a la hoja
   return ov;
@@ -1301,7 +1324,7 @@ VIEWS.personEdit = (p) => {
 // Hoja para elegir personas: a varias (dividir) o a una sola. Agregar va arriba y Aceptar queda fijo abajo.
 function peopleSheet(chosen, onDone, { one = false } = {}) {
   const on = new Map(chosen.filter(Boolean).map(n => [norm(n), n])); const box = h('div', { class: 'personas' }), foot = h('div');
-  const ov = sheet(one ? 'Persona' : 'Dividir con', box, { full: true, foot: one ? null : foot });
+  const ov = sheet(one ? 'Persona' : 'Dividir con', box, { full: true, write: true, foot: one ? null : foot });
   const finish = () => { ov.close(); onDone([...on.values()]); };
   const list = () => { const l = peopleList(st); for (const [k, n] of on) if (!l.some(x => norm(x.name) === k)) l.push({ name: n }); return l; };
   const make = () => { foot.replaceChildren(); const f = personForm('', n => { save(); if (one) on.clear(); on.set(norm(n), n); one ? finish() : draw(); }, 'Agregar', { kinds: ['person'] }); box.replaceChildren(...f.body, list().length ? btn('Volver a la lista', draw, 'link block') : ''); f.name.focus(); };
@@ -1409,7 +1432,7 @@ VIEWS.debtNew = (p) => {
 };
 // Con quién es la deuda: tus tarjetas (solo si debes), personas y entidades. Agregar va arriba.
 function whoSheet(cards, F, done) {
-  const box = h('div', { class: 'personas' }), ov = sheet(cards ? 'A quién le debes' : 'Quién te debe', box, { full: true }); const set = (who, card = '') => { Object.assign(F, { who, card }); ov.close(); done(); };
+  const box = h('div', { class: 'personas' }), ov = sheet(cards ? 'A quién le debes' : 'Quién te debe', box, { full: true, write: true }); const set = (who, card = '') => { Object.assign(F, { who, card }); ov.close(); done(); };
   const list = () => [...(cards ? st.accounts.filter(a => a.kind === 'credit' && !a.archived).map(a => ({ name: a.name, ic: tile('credit-card', a.color), on: F.card === a.id, pick: () => set('', a.id) })) : []), ...peopleList(st, { entities: true }).map(x => ({ name: x.name, ic: whoTile(x.name, x.entity), on: !F.card && norm(F.who) === norm(x.name), pick: () => set(x.name) }))];
   const make = () => { const f = personForm('', n => { save(); set(n); }, 'Agregar', { kinds: cards ? ['person', 'entity', 'card'] : ['person', 'entity'], onKind: () => { ov.close(); go('accountEdit', { kind: 'credit' }); } }); box.replaceChildren(...f.body, list().length ? btn('Volver a la lista', draw, 'link block') : ''); f.name.focus(); };
   const row = x => h('button', { type: 'button', role: 'radio', 'aria-checked': String(x.on), class: 'pick' + (x.on ? ' on' : ''), onclick: x.pick }, x.ic, h('span', null, x.name), glyph('check', 2.6));
@@ -1726,13 +1749,14 @@ function askSheet(p) {
     ideas.replaceChildren(...(chat.items.length ? [] : suggest.map(([q, tipo]) => h('button', { type: 'button', class: 'btn', onclick: () => solve({ q }, [{ tipo, p }]) }, q)))); const b = log.parentNode; if (b) b.scrollTop = b.scrollHeight; };
   function solve(x, list) { if (!chat.items.includes(x)) chat.items.push(x); try { x.r = list.map(k => responder(st, k)); chat.last = resumenConsulta(st, list.at(-1)); } catch (e) { console.warn(e); x.err = 'No se pudo calcular. Escribe la pregunta de otra forma.'; } chat.draw(); }
   async function ask(q) {
-    q = q.trim(); if (!q || chat.busy) return; chat.text = inp.value = ''; const x = { q }; chat.items.push(x); if (esOrden(q)) { x.err = SOLO; return chat.draw(); } chat.busy = true; chat.draw();
+    q = q.trim(); if (!q || chat.busy) return; chat.text = inp.value = ''; if (touch()) inp.blur(); // se cierra el teclado para leer la respuesta
+    const x = { q }; chat.items.push(x); if (esOrden(q)) { x.err = SOLO; return chat.draw(); } chat.busy = true; chat.draw();
     try { const r = await sample.json(pedidoPregunta(st, q, p, chat.last), { modelTier: 'default', effort: 'low', cache: false }); if (!st) return; const k = leerConsultas(st, r, q, p); if (k.fuera) x.err = SOLO; else solve(x, k.consultas); }
     catch (e) { console.warn(e); x.err = e?.code === 'refused' ? SOLO : e?.code === 'invalid_json' ? 'No se entendió la pregunta. Escríbela de otra forma.' : askError(e); }
     finally { chat.busy = false; chat.draw(); }
   }
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') ask(inp.value); });
-  sheet('Preguntar a Claude', [log, ideas], { full: true, top: h('div', { class: 'ask-h' }, h('span', { class: 'muted' }, `Sobre ${periodWord(p)}`), clear), foot: h('div', { class: 'preg-l' }, inp, send) }); chat.draw();
+  sheet('Preguntar a Claude', [log, ideas], { full: true, write: true, top: [h('div', { class: 'preg-l' }, inp, send), h('div', { class: 'ask-h' }, h('span', { class: 'muted' }, `Sobre ${periodWord(p)}`), clear)] }); chat.draw();
 }
 // Fuera de Claude: el resumen que la persona copia y pega en la IA que elija. Dentro de Claude no se envía (js/claude.js).
 function financeSummary(p = period()) {

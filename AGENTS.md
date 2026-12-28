@@ -43,6 +43,7 @@ Todo pasa por `js/claude.js`. La regla: **Claude interpreta y la app decide.** S
 
 ## Sirve para cualquier persona y teléfono
 - Nada supone el nombre, el teléfono ni las cuentas de su dueño. Las instrucciones cambian con `ANDROID` e `IOS`.
+- **El teclado tapa la mitad de abajo y no se puede medir** (en el iPhone solo cambia `visualViewport`, y dentro del recuadro de Claude ni eso es seguro). Toda hoja donde se escribe va arriba (`.arriba`: `sheet` la detecta, o `write: true` si el campo aparece después) y su botón va en `foot`. Nunca un campo de texto al pie de la pantalla. Ver `tests/teclado.test.mjs`.
 - Fuera de Claude, el botón Atrás de Android cierra la hoja o vuelve una pantalla (`syncHistory`): una hoja nueva se abre con `sheet` o `dialog` para que funcione.
 
 ## Reglas de diseño (desde la 2.8)

@@ -678,3 +678,10 @@ button.mini { all: unset; box-sizing: border-box; display: flex; justify-content
 .dato { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: 14.5px; } .dato:first-of-type { margin-top: 9px; } .dato span { min-width: 0; overflow-wrap: anywhere; } .dato strong { flex: none; max-width: 55%; text-align: right; }
 .revs { padding: 4px 6px 4px 14px; } .rev { display: flex; align-items: center; gap: 12px; padding: 11px 0; } .rev + .rev { border-top: 1px solid var(--line-soft); } .rev .tx-main { display: block; } .rev .tx-t, .rev .tx-s { display: block; white-space: normal; overflow: visible; text-overflow: clip; -webkit-line-clamp: none; line-clamp: none; overflow-wrap: anywhere; } .rev .icon-btn { flex: none; width: 44px; height: 44px; background: none; border: 0; box-shadow: none; } .rev.mal .tx-t { color: var(--neg); }
 header.top:not(.root) .btn.preguntar { flex: none; margin: 0 6px 0 0; }
+
+/* Teclado: donde se escribe va arriba, y mientras se escribe todo cabe en la mitad que el teclado no tapa (js/app.js, "Teclado del teléfono") */
+.modal.arriba { align-items: flex-start; padding-top: calc(12px + var(--safe-t)); } .modal.arriba .sheet { animation-name: sheet-top; } @keyframes sheet-top { from { transform: translateY(-16px); opacity: 0; } }
+body.escribiendo .modal.arriba .sheet { max-height: calc(max(50vh, min(300px, 100vh - 24px)) - 12px - var(--safe-t)); overflow-y: auto; } body.escribiendo .modal.arriba .sheet.tall { overflow: hidden; }
+body.escribiendo #app::after { content: ""; display: block; height: 55vh; } /* para poder subir hasta el último campo de la página */
+body.escribiendo .toast { top: calc(12px + var(--safe-t)); bottom: auto; z-index: 70; }
+.modal .sheet .preg-l { flex: none; margin: 0 0 4px; }

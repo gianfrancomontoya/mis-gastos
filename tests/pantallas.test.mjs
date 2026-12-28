@@ -19,7 +19,7 @@ async function recorre(a) {
   const cosas = () => [...doc.querySelectorAll('main .menu-i, main .rowbtn, main .debt.tap, main .cifras button, main button.sumup, main .tx, main .day-h, main .agregar, main .link, header .icon-btn')];
   for (const v of VISTAS) { // cada pantalla y cada cosa que se abre desde ella
     await abre(v); assert.doesNotMatch(a.pantalla(), MALO, v); const n = Math.min(cosas().length, 14);
-    for (let i = 0; i < n; i++) { await abre(v); const b = cosas()[i]; if (!b) continue; const que = `${v} > ${b.textContent || b.getAttribute('aria-label')}`; b.click(); await espera(2); assert.doesNotMatch(a.pantalla(), MALO, que); abiertas.add(doc.querySelector('h1')?.textContent); doc.querySelectorAll('.modal').forEach(x => x.remove()); }
+    for (let i = 0; i < n; i++) { await abre(v); const b = cosas()[i]; if (!b) continue; const que = `${v} > ${b.textContent || b.getAttribute('aria-label')}`; b.click(); await espera(2); assert.doesNotMatch(a.pantalla(), MALO, que); for (const m of doc.querySelectorAll('.modal')) if (m.querySelector('textarea, input:not([type=date])')) assert.ok(m.classList.contains('arriba'), `${que}: se escribe en una hoja pegada abajo, donde el teclado la tapa`); abiertas.add(doc.querySelector('h1')?.textContent); doc.querySelectorAll('.modal').forEach(x => x.remove()); }
   }
   return abiertas;
 }
