@@ -20,7 +20,7 @@ const nuevo = async a => { const b = a.w.document.querySelector('.tab.add'); ded
 
 test('Registrar con Claude: la hoja nace arriba, y al escribir caben el texto y Continuar en la mitad libre', async () => {
   const a = await entra(), doc = a.w.document; await nuevo(a); await tocar(a, 'Con Claude'); const m = doc.querySelector('.modal'); assert.ok(m.classList.contains('arriba')); assert.equal(doc.activeElement, m.querySelector('textarea')); assert.ok(escribiendo(a)); assert.equal(m.querySelector('.sheet-f .btn').textContent, 'Continuar', 'el botón queda fijo dentro de la hoja, no al final de lo que se desplaza');
-  m.querySelector('textarea').blur(); assert.ok(escribiendo(a), 'espera a que termine el toque antes de mover el botón'); await espera(350); assert.equal(escribiendo(a), false); assert.ok(m.classList.contains('arriba'), 'la hoja no cambia de lugar al cerrar el teclado'); assert.deepEqual(a.errores, []);
+  m.querySelector('textarea').blur(); await espera(120); assert.ok(escribiendo(a), 'espera a que termine el toque antes de mover el botón'); await espera(320); assert.equal(escribiendo(a), false); assert.ok(m.classList.contains('arriba'), 'la hoja no cambia de lugar al cerrar el teclado'); assert.deepEqual(a.errores, []);
 });
 test('Preguntar a Claude: el campo va arriba y las respuestas debajo; al enviar se cierra el teclado para leerlas', async () => {
   const a = await entra(), doc = a.w.document; await tocar(a, 'Reportes'); await tocar(a, 'Preguntar a Claude'); const m = doc.querySelector('.modal'), inp = m.querySelector('.preg-l input'); assert.ok(m.classList.contains('arriba')); assert.equal(m.querySelector('.sheet-f'), null, 'nada para escribir al pie'); assert.ok(inp.compareDocumentPosition(m.querySelector('.charla')) & 4);
