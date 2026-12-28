@@ -54,6 +54,8 @@ export async function abrir({ modo, db = null, url = 'http://localhost/', agente
     async escribe(ph, v, n = 0) { const i = [...w.document.querySelectorAll('input,textarea')].filter(x => (x.placeholder || '').includes(ph))[n]; if (!i) throw new Error(`No encuentro el campo ${ph}. Pantalla: ${api.pantalla().slice(0, 400)}`); i.value = v; i.dispatchEvent(new w.Event('input', { bubbles: true })); await espera(5); },
     async hasta(cond, que, ms = 15000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cond()) return; await espera(25); } throw new Error(`No pasó a tiempo: ${que}. Pantalla: ${api.pantalla().slice(0, 500)}`); },
     elegira(a) { porElegir = a; },
+    // Paso que sigue a crear un PIN: lee el código de recuperación y lo confirma con sus últimos 4
+    async codigo() { await api.hasta(() => api.boton('Ya lo guardé'), 'código de recuperación'); const c = [...w.document.querySelectorAll('.codigo span')].map(txt).join('-'); await api.escribe('Últimos 4', c.slice(-4)); await api.toca('Ya lo guardé', 60); return c; },
   };
   return api;
 }

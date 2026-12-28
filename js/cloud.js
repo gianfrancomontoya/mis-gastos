@@ -165,7 +165,7 @@ export class Cloud {
     // Solo ajustes o topes que se agregan o cambian: se manda nada más eso
     if (this.cfgExists && fields.every(f => plain(st[f]) && plain(this.baseCfg[f]) && !drops(this.baseCfg[f], st[f]))) {
       const body = {}, next = {};
-      for (const f of fields) { next[f] = clone(st[f]); body[f] = delta(this.baseCfg[f], next[f]); }
+      for (const f of fields) { next[f] = clone(st[f]); body[f] = f === 'lock' ? next[f] : delta(this.baseCfg[f], next[f]); }
       if (await this.patch(this.cfgRef(), body)) { Object.assign(this.baseCfg, next); return; }
     }
     const server = await this.fresh(this.cfgRef());
@@ -201,7 +201,8 @@ export class Cloud {
     const st = this.st;
     for (const f of CONFIG_FIELDS) {
       if (c[f] === undefined || same(c[f], this.baseCfg[f])) continue;
-      const v = merge3(this.baseCfg[f], st[f], c[f]); this.baseCfg[f] = clone(c[f]);
+      const v = f === 'lock' ? (same(st[f], this.baseCfg[f]) ? c[f] : st[f]) : merge3(this.baseCfg[f], st[f], c[f]); // el PIN no se mezcla: vale entero uno de los dos
+      this.baseCfg[f] = clone(c[f]);
       if (!same(v, st[f])) { st[f] = setInPlace(st[f], v); this.changed = true; }
     }
     this.cfgExists = true;

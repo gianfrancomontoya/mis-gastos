@@ -19,35 +19,38 @@ async function pbkdf2(secret, salt, iter, usages) {
     base, { name: 'AES-GCM', length: 256 }, false, usages);
 }
 
-// Crea la bóveda: devuelve { meta (para guardar), dek (para usar en memoria) }
-export async function createVault(pin) {
-  const salt = rand(16), wiv = rand(12);
-  const kek = await pbkdf2(pin, salt, KDF_ITER, ['wrapKey', 'unwrapKey']);
-  const raw = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+// Envuelve la clave de datos con un secreto: el PIN o el código de recuperación
+async function wrap(secret, raw) {
+  const salt = rand(16), wiv = rand(12), kek = await pbkdf2(secret, salt, KDF_ITER, ['wrapKey', 'unwrapKey']);
   const wrapped = await crypto.subtle.wrapKey('raw', raw, kek, { name: 'AES-GCM', iv: wiv, additionalData: AAD });
-  const meta = { v: 1, kdf: 'PBKDF2-SHA256', iter: KDF_ITER, salt: b64.from(salt), wiv: b64.from(wiv), wrapped: b64.from(wrapped) };
-  const dek = await unwrap(pin, meta, false);
-  return { meta, dek };
+  return { v: 1, kdf: 'PBKDF2-SHA256', iter: KDF_ITER, salt: b64.from(salt), wiv: b64.from(wiv), wrapped: b64.from(wrapped) };
 }
-
-async function unwrap(pin, meta, extractable) {
-  const kek = await pbkdf2(pin, b64.to(meta.salt), meta.iter, ['wrapKey', 'unwrapKey']);
+async function unwrap(secret, meta, extractable) {
+  const kek = await pbkdf2(secret, b64.to(meta.salt), meta.iter, ['wrapKey', 'unwrapKey']);
   return crypto.subtle.unwrapKey('raw', b64.to(meta.wrapped), kek, { name: 'AES-GCM', iv: b64.to(meta.wiv), additionalData: AAD },
     { name: 'AES-GCM', length: 256 }, extractable, ['encrypt', 'decrypt']);
 }
 
+// Crea la bóveda: devuelve { meta (para guardar), dek (para usar en memoria) }
+export async function createVault(pin) {
+  const meta = await wrap(pin, await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']));
+  return { meta, dek: await unwrap(pin, meta, false) };
+}
 // Lanza error si el PIN es incorrecto (la autenticación de AES-GCM falla).
 export async function unlockVault(pin, meta) { return unwrap(pin, meta, false); }
-
-export async function changePin(oldPin, newPin, meta) {
-  const raw = await unwrap(oldPin, meta, true);
-  const salt = rand(16), wiv = rand(12);
-  const kek = await pbkdf2(newPin, salt, KDF_ITER, ['wrapKey', 'unwrapKey']);
-  const wrapped = await crypto.subtle.wrapKey('raw', raw, kek, { name: 'AES-GCM', iv: wiv, additionalData: AAD });
-  const newMeta = { v: 1, kdf: 'PBKDF2-SHA256', iter: KDF_ITER, salt: b64.from(salt), wiv: b64.from(wiv), wrapped: b64.from(wrapped) };
-  const dek = await unwrap(newPin, newMeta, false);
-  return { meta: newMeta, dek };
+// `from` abre la clave (el PIN actual con `meta`, o un código con su copia en `meta.rec`) y `newPin` la vuelve a cerrar.
+export async function changePin(from, newPin, meta) {
+  const newMeta = await wrap(newPin, await unwrap(from, meta, true));
+  return { meta: newMeta, dek: await unwrap(newPin, newMeta, false) };
 }
+
+// ---------- Código de recuperación ----------
+// 16 caracteres al azar (80 bits; NIST SP 800-63B-4 pide 64 o más), sin I, L, O ni U para que no se confundan al copiarlos.
+// Se muestra una sola vez: la app guarda solo una copia de la clave envuelta con él, o su huella en la versión de Claude.
+const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const newCode = () => [...rand(16)].map(b => ABC[b & 31]).join('').match(/.{4}/g).join('-');
+export const plainCode = t => String(t).toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
+export async function wrapWithCode(pin, code, meta) { return wrap(plainCode(code), await unwrap(pin, meta, true)); }
 
 export async function encryptJson(key, obj) {
   const iv = rand(12);

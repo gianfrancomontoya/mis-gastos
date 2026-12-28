@@ -5,7 +5,7 @@ import { abrir, espera, RAIZ } from './entorno.mjs';
 import { pathToFileURL } from 'node:url';
 const [,, dir, archivo] = process.argv;
 let a = await abrir({ modo: 'solo' });
-await a.hasta(() => a.boton('Crear mi bóveda'), 'bienvenida'); await a.escribe('Mínimo 6', '739204'); await a.escribe('Repite', '739204'); await a.toca('Crear mi bóveda');
+await a.hasta(() => a.boton('Crear mi bóveda'), 'bienvenida'); await a.escribe('Mínimo 6', '739204'); await a.escribe('Repite', '739204'); await a.toca('Crear mi bóveda'); await a.codigo();
 await a.hasta(() => a.boton('Más'), 'Inicio'); await a.toca('Más'); await a.toca(/^Respaldo/); await a.toca(/^Elegir archivo de/);
 a.elegira({ nombre: archivo, datos: fs.readFileSync(path.join(dir, archivo), 'utf8') }); await a.toca('Elegir archivo', 80);
 if (a.boton('Abrir respaldo')) { await a.escribe('Contraseña del respaldo', 'frase de prueba larga'); await a.toca('Abrir respaldo'); }

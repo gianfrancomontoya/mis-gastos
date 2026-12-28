@@ -40,6 +40,8 @@ Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web
 **iPhone:** abrir la dirección en **Safari** → Compartir → **Agregar a pantalla de inicio**, abrirla desde el ícono y crear el PIN.
 (Los datos de Safari y los de la app del ícono son independientes en iOS.)
 
+**Si olvidas el PIN:** al crearlo, la app da un código de recuperación. Con él, en "Olvidé mi PIN", se crea otro y los datos siguen iguales. Sin el código, solo queda restaurar un respaldo.
+
 **Ícono discreto:** en Más → Ajustes → Ícono y nombre hay cinco íconos que no hablan de dinero, cada uno con su enlace. En iPhone el ícono de una app ya agregada no cambia: primero un respaldo cifrado, luego agregar la nueva, restaurar, comprobar, y al final borrar la anterior. Es solo apariencia: lo que protege los datos es el PIN.
 
 **Android:** abrir la dirección en **Chrome** → **Instalar** (o ⋮ → Agregar a pantalla principal), abrirla desde el ícono y crear el PIN.

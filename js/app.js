@@ -1,6 +1,6 @@
 import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, dayDate, shortDate, norm, isoDate, uid, validIso, addDays, parsePhone, showPhone, inkOn } from './util.js';
 import * as db from './db.js';
-import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup } from './crypto.js';
+import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup, newCode, plainCode, wrapWithCode } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, totals, PERIODS, periodOf, shiftPeriod, inPeriod, comparePeriod, periodBars, daysBetween, payRecurring, unpayTxn, maybePaid, isLoan, loanRate, loanPer, loanTable, loanCost, loanCapital, yearly, whoOf, planLeft, parties, debtSides, groupTxns, removeTxns, asCuota, cuotasByMonth, budgetStatus, limitIn, setLimit, nextLimit, firstLimit, joinLimits, debtOpen, peopleList, peopleBalances, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, places, isRide, planAccount,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts,
   planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, setCardDates, cardCycle, lastCycle, cardShifts, planFirst, planTotal, cuotaDate, problemIn, looksLikeNumber } from './model.js';
@@ -266,12 +266,12 @@ window.addEventListener('online', () => { if (cloud?.pendiente) cloud.push(); })
 window.addEventListener('pagehide', () => document.body.classList.add('shield'));
 window.addEventListener('pageshow', () => { if (!hiddenAt) document.body.classList.remove('shield'); });
 function lock(reason) {
-  if (!CLOUD || st?.lock || held?.lock) Object.assign(chat, { items: [], text: '', last: null });
-  if (!CLOUD || st?.lock || held?.lock) document.querySelectorAll('.modal, .toast').forEach(x => x.remove()); // un diálogo abierto no se queda encima del bloqueo
   if (ui.demo) { location.replace(location.pathname); return; }
-  if (CLOUD) { if (!st?.lock && !held?.lock) return; held = st || held; clearTimeout(idleTimer); st = null; ui.stack = []; ui.tab = 'home'; syncHistory(); root.replaceChildren(); cloudLock(reason); return; }
-  clearTimeout(idleTimer); st = null; dek = null; ui.stack = []; ui.tab = 'home'; syncHistory();
-  root.replaceChildren(); renderLock(reason);
+  Object.assign(chat, { items: [], text: '', last: null });
+  document.querySelectorAll('.modal, .toast').forEach(x => x.remove()); // un diálogo abierto no se queda encima del bloqueo
+  if (CLOUD) held = st || held; else dek = null;
+  clearTimeout(idleTimer); st = null; ui.stack = []; ui.tab = 'home'; syncHistory(); root.replaceChildren();
+  if (CLOUD && !held) return; if (CLOUD && !held.lock) newPinScreen(claudeDoor()); else lockScreen(CLOUD ? claudeDoor() : phoneDoor(), reason);
 }
 
 // ================= Inicio / PIN =================
@@ -284,7 +284,7 @@ async function boot() {
     const tema = { oscuro: 'dark', claro: 'light' }[new URLSearchParams(location.search).get('tema')]; if (tema) st.settings.theme = tema; render(); return;
   }
   meta = await db.get('meta');
-  if (meta) renderLock(); else renderWelcome();
+  if (meta) lockScreen(phoneDoor()); else renderWelcome();
 }
 
 // ================= Tema =================
@@ -310,85 +310,139 @@ if (CLOUD) try { const k = localStorage.getItem(iconKey); if (k !== null) setIco
 // El encabezado se funde con el fondo de color y solo se vuelve sólido cuando algo pasa por debajo
 window.addEventListener('scroll', () => document.body.classList.toggle('bajo', window.scrollY > 6), { passive: true });
 
+// El PIN se puede guardar en Contraseñas o en otro gestor (NIST SP 800-63B-4 pide permitirlo): `current-password` al entrar y `new-password` al crearlo.
+const digitsOnly = (p, on) => { if (on) { p.setAttribute('inputmode', 'numeric'); p.setAttribute('pattern', '[0-9]*'); } else { p.removeAttribute('inputmode'); p.removeAttribute('pattern'); } };
 function pinInput(kind, attrs = {}) {
-  return h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', class: 'pin',
-    ...(kind === 'digits' ? { inputmode: 'numeric', pattern: '[0-9]*' } : {}), ...attrs });
+  const p = h('input', { type: 'password', name: 'pin', autocomplete: 'current-password', autocapitalize: 'off', spellcheck: 'false', class: 'pin', ...attrs }); digitsOnly(p, kind === 'digits'); return p;
 }
+const newPinInput = (kind, attrs) => pinInput(kind, { name: 'pin-nuevo', autocomplete: 'new-password', ...attrs });
 const EASY = 'Ese PIN es muy fácil de adivinar. Elige otro.';
 const easyPin = p => /^(\d)\1+$/.test(p) || '01234567890123'.includes(p) || '98765432109876'.includes(p);
 function validPin(p, kind) { return kind === 'digits' ? /^\d{6,12}$/.test(p) : p.length >= 8; }
+const pinProblem = (a, b, kind) => !validPin(a, kind) ? (kind === 'digits' ? 'Usa entre 6 y 12 dígitos.' : 'Usa al menos 8 caracteres.') : easyPin(a) ? EASY : a !== b ? 'Los dos no coinciden.' : '';
+// Hay dos versiones de la app, y pueden estar en el mismo teléfono: cada pantalla del PIN dice cuál es.
+const PLACE = CLOUD ? ['claude', 'En tu cuenta de Claude', 'sparkles', 'en Claude'] : ['telefono', 'Solo en este teléfono', 'smartphone', 'en el teléfono'];
+const placeTag = d => h('p', { class: 'lugar ' + d.place[0] }, glyph(d.place[2]), h('span', null, d.place[1]));
+const pinForm = (d, ...c) => h('form', { onsubmit: e => e.preventDefault() }, h('input', { type: 'text', class: 'sr', name: 'usuario', autocomplete: 'username', value: `${NOMBRE} ${d.place[3]}`, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }), ...c);
+const frontPage = (d, title, ...c) => { root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, title), placeTag(d), ...c)); window.scrollTo(0, 0); };
+// Tarjeta para crear un PIN. `save(pin, tipo)` devuelve cuando ya quedó guardado; si falla, el PIN de antes sigue valiendo.
+function newPinCard(d, { title = 'Crea tu PIN', note, ok, busy = 'Guardando…', letters = !CLOUD, save, fail = () => 'No se pudo guardar. Intenta de nuevo.' }) {
+  let kind = 'digits'; const err = h('p', { class: 'err' });
+  const p1 = newPinInput(kind, { placeholder: 'Mínimo 6 dígitos' }), p2 = newPinInput(kind, { placeholder: 'Repite tu PIN' });
+  const other = letters ? btn('Prefiero una contraseña con letras', () => {
+    kind = kind === 'digits' ? 'text' : 'digits'; const n = kind === 'digits'; for (const p of [p1, p2]) { p.value = ''; digitsOnly(p, n); }
+    p1.placeholder = n ? 'Mínimo 6 dígitos' : 'Mínimo 8 caracteres'; p2.placeholder = n ? 'Repite tu PIN' : 'Repite tu contraseña'; other.textContent = n ? 'Prefiero una contraseña con letras' : 'Prefiero un PIN numérico';
+  }, 'link') : null;
+  const go = btn(ok, async () => {
+    if (go.disabled) return; err.textContent = pinProblem(p1.value, p2.value, kind); if (err.textContent) return;
+    go.disabled = true; go.textContent = busy; const pin = p1.value;
+    try { await save(pin, kind); p1.value = p2.value = ''; } catch (e) { console.error(e); err.textContent = fail(e); go.disabled = false; go.textContent = ok; }
+  }, 'primary block');
+  p2.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); }); setTimeout(() => p1.focus(), 50);
+  return card(h('h2', null, title), note ? h('p', { class: 'muted small' }, note) : null, pinForm(d, field('PIN', p1), field('Confirmar', p2), err, go, other));
+}
 
 // Cómo se instala en cada teléfono. En Chrome, si ya ofreció instalarla, basta un botón.
 const installBtn = () => h('button', { type: 'button', class: 'btn primary block inst' + (installer ? '' : ' hidden'), onclick: async () => { if (!installer) return; const e = installer; installer = null; document.querySelectorAll('.inst').forEach(b => b.classList.add('hidden')); document.querySelectorAll('.inst-s').forEach(b => b.classList.remove('hidden')); try { await e.prompt(); } catch {} } }, 'Instalar en este teléfono');
 const installSteps = () => h('span', { class: 'inst-s' + (installer ? ' hidden' : '') }, IOS ? 'En Safari toca Compartir → "Agregar a pantalla de inicio" y ábrela desde su ícono.' : ANDROID ? 'En Chrome toca ⋮ → "Agregar a pantalla principal" → "Instalar" y ábrela desde su ícono.' : 'Ábrela en tu celular e instálala desde el menú del navegador.');
 const installNote = () => h('div', { class: 'note' }, h('strong', null, 'Primero, instálala. '), installSteps(), IOS ? ' Hazlo antes de crear tu PIN: lo que guardes en Safari no pasa a la app del ícono.' : null, installBtn());
 function renderWelcome() {
-  let kind = 'digits';
-  const p1 = pinInput(kind, { placeholder: 'Mínimo 6 dígitos' }), p2 = pinInput(kind, { placeholder: 'Repite tu PIN' });
-  const err = h('p', { class: 'err' });
-  const kindBtn = btn('Prefiero una contraseña con letras', () => {
-    kind = kind === 'digits' ? 'text' : 'digits';
-    for (const p of [p1, p2]) { p.value = ''; if (kind === 'digits') { p.setAttribute('inputmode', 'numeric'); p.setAttribute('pattern', '[0-9]*'); } else { p.removeAttribute('inputmode'); p.removeAttribute('pattern'); } }
-    p1.placeholder = kind === 'digits' ? 'Mínimo 6 dígitos' : 'Mínimo 8 caracteres';
-    p2.placeholder = kind === 'digits' ? 'Repite tu PIN' : 'Repite tu contraseña';
-    kindBtn.textContent = kind === 'digits' ? 'Prefiero una contraseña con letras' : 'Prefiero un PIN numérico';
-  }, 'link');
-  const create = btn('Crear mi bóveda', async () => {
-    err.textContent = '';
-    if (!validPin(p1.value, kind)) { err.textContent = kind === 'digits' ? 'Usa entre 6 y 12 dígitos.' : 'Usa al menos 8 caracteres.'; return; }
-    if (easyPin(p1.value)) { err.textContent = EASY; return; }
-    if (p1.value !== p2.value) { err.textContent = 'Los dos no coinciden.'; return; }
-    create.disabled = true; create.textContent = 'Creando…';
-    try {
-      const v = await createVault(p1.value); meta = { ...v.meta, pinKind: kind }; dek = v.dek;
-      st = newState(); const box = await encryptJson(dek, st);
-      await db.setMany({ meta, vault: box, attempts: { fails: 0, until: 0 } });
-      p1.value = p2.value = ''; resetIdle(); ui.tab = 'home'; render();
-      toast('Listo. Tu bóveda está creada.');
-    } catch (e) { console.error(e); err.textContent = 'No se pudo crear la bóveda: ' + e.message; create.disabled = false; create.textContent = 'Crear mi bóveda'; }
-  }, 'primary block');
-  root.replaceChildren(h('main', { class: 'welcome' },
-    logo(), h('h1', null, NOMBRE),
-    h('p', { class: 'muted' }, 'Tu app privada de gastos. Todo se guarda cifrado solo en este teléfono: no hay servidor, cuentas ni anuncios.'),
+  const d = phoneDoor();
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE), placeTag(d),
+    h('p', { class: 'muted' }, 'Tu app privada de gastos. Todo se guarda cifrado en este teléfono: no hay servidor, cuentas ni anuncios.'),
     !isStandalone() ? installNote() : null,
-    card(h('h2', null, 'Crea tu PIN'),
-      h('p', { class: 'muted small' }, 'Con él se cifran tus datos. Si lo olvidas, nadie puede recuperarlos (ni yo), así que guárdalo bien y haz respaldos.'),
-      field('PIN', p1), field('Confirmar', p2), err, create, kindBtn)));
-  p1.focus();
+    newPinCard(d, { note: 'Con él se cifran tus datos. En el siguiente paso recibes un código para entrar si lo olvidas.', ok: 'Crear mi bóveda', busy: 'Creando…', fail: e => 'No se pudo crear la bóveda: ' + e.message, save: async (pin, kind) => { await newVault(pin, kind, newState()); await giveCode(d, pin); } })));
+}
+async function newVault(pin, kind, data) {
+  const v = await createVault(pin), m = { ...v.meta, pinKind: kind, at: new Date().toISOString() };
+  await db.setMany({ meta: m, vault: await encryptJson(v.dek, data), attempts: { fails: 0, until: 0 } }); meta = m; dek = v.dek; st = data; ui.tab = 'home'; resetIdle();
 }
 
-function renderLock(reason) {
-  const kind = meta.pinKind || 'digits';
-  const p = pinInput(kind, { placeholder: kind === 'digits' ? 'PIN' : 'Contraseña', 'aria-label': 'PIN' });
-  const err = h('p', { class: 'err' }, reason || '');
-  const go2 = btn('Abrir', unlock, 'primary block');
+// ---------- La puerta: qué cambia entre las dos versiones ----------
+// `rec` guarda los códigos de recuperación vigentes: { at, ok, … }. `ok` = el dueño escribió el final del código, o sea que lo guardó.
+// Un código que se mostró y no se confirmó también abre: pudo haberlo guardado y no volver a la app.
+const recList = x => (Array.isArray(x?.rec) ? x.rec : []);
+const addRec = (x, r) => [...recList(x).filter(y => y.ok), r];
+const phoneDoor = () => ({
+  place: PLACE, kind: () => meta?.pinKind || 'digits', info: () => meta, attempts: async () => (await db.get('attempts')) || { fails: 0, until: 0 }, setAttempts: a => db.set('attempts', a),
+  async open(pin) { try { dek = await unlockVault(pin, meta); st = upgrade(await decryptJson(dek, await db.get('vault'))); return true; } catch { dek = null; st = null; return false; } },
+  async find(code) { for (const r of recList(meta)) try { await unlockVault(plainCode(code), r); return r; } catch {} return null; },
+  async renew(code, r, pin, kind) { const n = await changePin(plainCode(code), pin, r), m = { ...n.meta, pinKind: kind, at: new Date().toISOString() }, data = upgrade(await decryptJson(n.dek, await db.get('vault'))); await db.setMany({ meta: m, attempts: { fails: 0, until: 0 } }); meta = m; dek = n.dek; st = data; },
+  async makeRec(pin, code) { const m = { ...meta, rec: addRec(meta, { ...await wrapWithCode(pin, code, meta), at: new Date().toISOString(), ok: false }) }; await db.set('meta', m); meta = m; },
+  async keepRec() { const m = { ...meta, rec: [{ ...recList(meta).at(-1), ok: true }] }; await db.set('meta', m); meta = m; },
+});
+const claudeDoor = () => {
+  const now = () => st || held, put = async l => { const s = now(), was = s.lock; s.lock = l; cloud.attach(s); if (!await cloud.push()) { s.lock = was; throw new Error('no se guardó'); } };
+  return {
+    place: PLACE, kind: () => now()?.lock?.kind || 'digits', info: () => now()?.lock, attempts: async () => getAttempts(), setAttempts: async a => setAttempts(a),
+    async open(pin) { if (!await checkLock(pin, held.lock)) return false; st = held; held = null; return true; },
+    async find(code) { for (const r of recList(held.lock)) if (await checkLock(plainCode(code), r)) return r; return null; },
+    async renew(code, r, pin, kind) { if (r ? !recList(held.lock).some(x => x.hash === r.hash) : held.lock) throw new Error('el PIN cambió mientras tanto'); await put({ ...await makeLock(pin, kind), at: new Date().toISOString() }); setAttempts({ fails: 0, until: 0 }); st = held; held = null; },
+    async makeRec(pin, code) { const l = now().lock; await put({ ...l, rec: addRec(l, { ...await makeLock(plainCode(code)), at: new Date().toISOString(), ok: false }) }); },
+    async keepRec() { const l = now().lock; await put({ ...l, rec: [{ ...recList(l).at(-1), ok: true }] }); },
+  };
+};
+const door = () => (CLOUD ? claudeDoor() : phoneDoor());
+const hasCode = d => recList(d.info()).some(r => r.ok);
+const whenAt = iso => { const t = new Date(iso); return Number.isNaN(+t) ? '' : `${dayDate(isoDate(t))}, ${t.toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' })}`; };
+
+// Propósito: guardar el código fuera de la app. Se muestra una vez y se comprueba con sus últimos 4 caracteres.
+function codeCard(d, code, done) {
+  const inp = h('input', { type: 'text', class: 'cod', maxlength: 4, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'Últimos 4 caracteres' }), err = h('p', { class: 'err' });
+  const ok = btn('Ya lo guardé', async () => { if (ok.disabled) return; if (plainCode(inp.value) !== plainCode(code).slice(-4)) return (err.textContent = 'No coincide con el final del código.'); ok.disabled = true; try { await d.keepRec(); done(); } catch (e) { console.error(e); ok.disabled = false; err.textContent = 'No se pudo guardar. Intenta de nuevo.'; } }, 'primary block');
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
+  return card(h('h2', null, 'Guarda tu código de recuperación'), h('p', { class: 'muted small' }, 'Sirve para crear otro PIN si olvidas el tuyo. Se muestra solo esta vez.'), h('div', { class: 'codigo num' }, code.split('-').map(x => h('span', null, x))), btn('Copiar código', () => copyText(code, 'Código copiado'), 'block'),
+    h('p', { class: 'small' }, 'Guárdalo en papel o en tu gestor de contraseñas. Quien lo tenga puede abrir esta app: no lo envíes por chat.'), field('Escribe los últimos 4 para comprobar', inp), err, ok);
+}
+async function giveCode(d, pin) { // el PIN ya quedó guardado: si esto falla, se entra igual y el código queda pendiente en Avisos
+  const code = newCode(); try { await d.makeRec(pin, code); } catch (e) { console.error(e); render(); toast('Falta tu código de recuperación: créalo desde Avisos.', 'bad'); return; }
+  resetIdle(); frontPage(d, NOMBRE, codeCard(d, code, () => { ui.tab = 'home'; ui.stack = []; render(); toast('Listo. Tu app está protegida.'); })); }
+
+// Propósito: entrar. Dice qué versión es y qué hacer si no recuerdas el PIN.
+function lockScreen(d, reason) {
+  const digits = d.kind() === 'digits', p = pinInput(d.kind(), { placeholder: digits ? 'PIN' : 'Contraseña', 'aria-label': 'PIN' }), err = h('p', { class: 'err' }, reason || '');
+  const go = btn('Abrir', unlock, 'primary block'), secs = a => Math.ceil((a.until - Date.now()) / 1000);
   async function unlock() {
-    if (go2.disabled) return; // un intento a la vez: varios Enter seguidos no se saltan la espera
-    const a = (await db.get('attempts')) || { fails: 0, until: 0 };
-    if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${Math.ceil((a.until - Date.now()) / 1000)} s.`; return; }
-    if (!p.value) return;
-    go2.disabled = true; go2.textContent = 'Abriendo…'; err.textContent = '';
-    try {
-      dek = await unlockVault(p.value, meta);
-      const box = await db.get('vault');
-      st = upgrade(await decryptJson(dek, box));
-      await db.set('attempts', { fails: 0, until: 0 });
-      p.value = ''; resetIdle(); render();
-    } catch (e) {
-      dek = null; st = null;
-      a.fails = (a.fails || 0) + 1;
-      if (a.fails >= 5) a.until = Date.now() + Math.min(3600, 30 * 2 ** (a.fails - 5)) * 1000;
-      await db.set('attempts', a);
-      err.textContent = a.fails >= 5 ? `PIN incorrecto. Espera ${Math.round((a.until - Date.now()) / 1000)} s para reintentar.` : `PIN incorrecto (${a.fails} de 5 intentos antes de esperar).`;
-      p.value = ''; go2.disabled = false; go2.textContent = 'Abrir'; p.focus();
-    }
+    if (go.disabled || !p.value) return; go.disabled = true; // un intento a la vez: varios Enter seguidos no se saltan la espera
+    const a = await d.attempts(); if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${secs(a)} s.`; go.disabled = false; return; }
+    go.textContent = 'Abriendo…'; err.textContent = '';
+    if (await d.open(p.value)) { p.value = ''; await d.setAttempts({ fails: 0, until: 0 }); resetIdle(); render(); return; }
+    a.fails = (a.fails || 0) + 1; if (a.fails >= 5) a.until = Date.now() + Math.min(3600, 30 * 2 ** (a.fails - 5)) * 1000; await d.setAttempts(a);
+    err.textContent = a.fails >= 5 ? `PIN incorrecto. Espera ${secs(a)} s para reintentar.` : `PIN incorrecto (${a.fails} de 5 intentos antes de esperar).`;
+    p.value = ''; go.disabled = false; go.textContent = 'Abrir'; p.focus();
   }
   p.addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
-  root.replaceChildren(h('main', { class: 'welcome lock' },
-    logo(), h('h1', null, NOMBRE),
-    card(field(kind === 'digits' ? 'Ingresa tu PIN' : 'Ingresa tu contraseña', p), err, go2),
-    h('p', { class: 'muted small center' }, 'Tus datos están cifrados en este teléfono.')));
+  frontPage(d, NOMBRE, card(pinForm(d, field(digits ? 'Ingresa tu PIN' : 'Ingresa tu contraseña', p), err, go, btn(digits ? 'Olvidé mi PIN' : 'Olvidé mi contraseña', () => forgotScreen(d), 'link block'))));
   setTimeout(() => p.focus(), 50);
+}
+
+// Propósito: volver a entrar sin el PIN. Con el código se crea otro; sin él, cada versión tiene su salida.
+const backToLock = d => btn('Volver', () => lockScreen(d), 'link block');
+function forgotScreen(d) {
+  const inp = h('input', { type: 'text', class: 'cod', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX' }), err = h('p', { class: 'err' }), at = d.info()?.at;
+  const go = btn('Continuar', async () => {
+    if (go.disabled) return; if (plainCode(inp.value).length !== 16) return (err.textContent = 'El código tiene 16 letras y números.');
+    go.disabled = true; go.textContent = 'Comprobando…'; const code = inp.value, r = await d.find(code); if (r) return newPinScreen(d, code, r);
+    err.textContent = 'El código no es correcto.'; go.disabled = false; go.textContent = 'Continuar';
+  }, 'primary block');
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
+  const none = d.place[0] === 'claude' ? [h('p', { class: 'small' }, 'Desde aquí no se puede crear otro PIN. Tus datos no se pierden: siguen en tu cuenta de Claude.')]
+    : [h('p', { class: 'small' }, 'Tus datos están cifrados y solo queda restaurar un respaldo. Si no tienes uno, no borres la app: volverán a abrirse si recuerdas el PIN.'), btn('Restaurar un respaldo', () => restoreScreen(d), 'block')];
+  frontPage(d, 'Olvidé mi PIN', card(h('h2', null, 'Con tu código de recuperación'), field('Código', inp), err, go), card(h('h2', null, 'Si no tienes el código'), none), at ? h('p', { class: 'muted small center' }, `Último cambio de PIN: ${whenAt(at)}`) : null, backToLock(d));
+}
+// Crear otro PIN: con el código (`r`), o porque el PIN se quitó desde el chat a pedido del dueño
+function newPinScreen(d, code = null, r = null) {
+  frontPage(d, NOMBRE, newPinCard(d, { title: 'Crea otro PIN', note: r ? 'El PIN anterior y el código que usaste dejan de servir.' : 'El PIN anterior se quitó. Tus datos siguen iguales.', ok: 'Guardar el PIN', save: async (pin, kind) => { await d.renew(code, r, pin, kind); await giveCode(d, pin); } }), r ? backToLock(d) : null);
+}
+// Solo en la versión del teléfono. Nada se reemplaza hasta que el respaldo se abrió y hay un PIN nuevo.
+function restoreScreen(d, file = null, open = null) {
+  const pw = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Contraseña del respaldo' }), err = h('p', { class: 'err' });
+  const pick = btn(file ? 'Elegir otro archivo' : 'Elegir archivo', async () => { const f = await readFile('.json,application/json'); if (!f) return; try { const x = readExport(f.text); restoreScreen(d, f, x ? usable(x) : null); } catch (e) { toast(e.message, 'bad'); } }, file ? 'block' : 'primary block');
+  const n = open?.state.txns?.length || 0;
+  frontPage(d, 'Restaurar un respaldo', card(file ? h('p', null, `Archivo: ${file.name}`) : h('p', { class: 'muted small' }, 'Sirve un respaldo cifrado, con su contraseña, o un archivo de "Exportar todo (JSON)".'), pick,
+    file && !open ? [pw, err, btn('Abrir respaldo', async () => { err.textContent = ''; try { restoreScreen(d, file, usable(await openBackup(pw.value, file.text))); } catch (e) { err.textContent = e.message; } }, 'primary block')] : null),
+  open ? newPinCard(d, { title: 'Crea otro PIN', note: `El respaldo es del ${dayDate(isoDate(new Date(open.createdAt)))} y tiene ${n} ${n === 1 ? 'movimiento' : 'movimientos'}. Reemplaza lo que hay en este teléfono: se pierde lo que anotaste después.`, ok: 'Reemplazar y guardar el PIN', save: async (pin, kind) => { const { lock: _otro, ...data } = open.state; await newVault(pin, kind, upgrade(data)); await giveCode(d, pin); } }) : null,
+  btn('Volver', () => forgotScreen(d), 'link block'));
 }
 
 // ================= Modo cuenta de Claude =================
@@ -412,67 +466,30 @@ async function cloudBoot() {
   let data;
   try { data = await cloud.load(); } catch (e) { clearTimeout(slow); console.error(e); msg.textContent = 'No pude leer tus datos ahora. Vuelve a abrir la app en un momento.'; return; }
   clearTimeout(slow);
-  cloud.onRemote = redrawIfIdle;
+  cloud.onRemote = () => { if (!st && held && !held.lock) newPinScreen(claudeDoor()); else redrawIfIdle(); };
   cloud.onError = e => { toast(e?.code === 'quota_exceeded' ? 'La base de datos está llena: no se pudo guardar.' : 'Sin conexión: tu cambio sigue aquí y se guardará solo.', 'bad'); redrawIfIdle(); };
   cloud.onSaved = () => { toast('Ya quedó todo guardado'); redrawIfIdle(); };
   if (!data) return cloudWelcome();
   held = upgrade(data); setIcon(held.settings.icon, true); cloud.attach(held); cloud.listen();
-  if (held.lock) cloudLock(); else { st = held; held = null; resetIdle(); render(); }
+  if (held.lock) lockScreen(claudeDoor()); else newPinScreen(claudeDoor()); // con datos y sin PIN (se quitó desde el chat), primero se crea otro
 }
 function cloudWelcome() {
-  let kind = 'digits';
-  const p1 = pinInput(kind, { placeholder: 'Mínimo 6 dígitos' }), p2 = pinInput(kind, { placeholder: 'Repite tu PIN' });
-  const err = h('p', { class: 'err' });
-  const create = btn('Crear mi PIN y empezar', async () => {
-    err.textContent = '';
-    if (!validPin(p1.value, kind)) { err.textContent = 'Usa entre 6 y 12 dígitos.'; return; }
-    if (easyPin(p1.value)) { err.textContent = EASY; return; }
-    if (p1.value !== p2.value) { err.textContent = 'Los dos no coinciden.'; return; }
-    create.disabled = true; create.textContent = 'Preparando…';
-    try {
+  const d = claudeDoor();
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE), placeTag(d),
+    h('p', { class: 'muted' }, 'Puedes decirle a Claude en el chat lo que gastaste y él lo registra aquí, y revisar tus números con él.'),
+    newPinCard(d, { note: 'Protege la entrada a la app. Tus datos no se cifran con él, para que Claude pueda leerlos. En el siguiente paso recibes un código para entrar si lo olvidas.', ok: 'Crear mi PIN y empezar', busy: 'Preparando…', save: async (pin, kind) => {
       if (await cloud.load()) return cloudBoot(); // ya había datos (otro dispositivo, o la primera lectura llegó vacía): no se pisan
-      const nuevo = newState(); nuevo.lock = await makeLock(p1.value, kind); p1.value = p2.value = '';
+      const nuevo = newState(); nuevo.lock = { ...await makeLock(pin, kind), at: new Date().toISOString() };
       cloud.attach(nuevo); if (!await cloud.push()) { cloud.attach(null); clearTimeout(cloud.timer); throw new Error('no se guardó'); }
-      cloud.listen(); st = nuevo; resetIdle(); ui.tab = 'home'; render();
-      toast('Listo. Tu app está en tu cuenta de Claude.');
-    } catch (e) { console.error(e); err.textContent = 'No se pudo guardar. Intenta de nuevo.'; create.disabled = false; create.textContent = 'Crear mi PIN y empezar'; }
-  }, 'primary block');
-  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE),
-    h('p', { class: 'muted' }, 'Tu app de gastos, ahora dentro de tu cuenta de Claude. Puedes decirle a Claude en el chat lo que gastaste y él lo registra aquí, y revisar tus números con él.'),
-    card(h('h2', null, 'Crea tu PIN'),
-      h('p', { class: 'muted small' }, 'Protege la entrada a la app en este dispositivo. Tus datos se guardan en tu cuenta de Claude (no cifrados con el PIN), para que Claude pueda leerlos y ayudarte.'),
-      field('PIN', p1), field('Confirmar', p2), err, create,
-      h('p', { class: 'muted small' }, 'Después podrás traer lo que tengas en la app independiente desde Más → Respaldo.'))));
-  p1.focus();
-}
-function cloudLock(reason) {
-  const lockInfo = held?.lock; const kind = lockInfo?.kind || 'digits';
-  const p = pinInput(kind, { placeholder: kind === 'digits' ? 'PIN' : 'Contraseña', 'aria-label': 'PIN' });
-  const err = h('p', { class: 'err' }, reason || '');
-  const go2 = btn('Abrir', unlock, 'primary block');
-  async function unlock() {
-    if (go2.disabled) return; // un intento a la vez: varios Enter seguidos no se saltan la espera
-    const a = getAttempts();
-    if (Date.now() < a.until) { err.textContent = `Demasiados intentos. Espera ${Math.ceil((a.until - Date.now()) / 1000)} s.`; return; }
-    if (!p.value) return;
-    go2.disabled = true; go2.textContent = 'Abriendo…'; err.textContent = '';
-    const ok = await checkLock(p.value, held.lock); p.value = '';
-    if (ok) { setAttempts({ fails: 0, until: 0 }); st = held; held = null; resetIdle(); render(); return; }
-    a.fails = (a.fails || 0) + 1; if (a.fails >= 5) a.until = Date.now() + Math.min(3600, 30 * 2 ** (a.fails - 5)) * 1000; setAttempts(a);
-    err.textContent = a.fails >= 5 ? `PIN incorrecto. Espera ${Math.round((a.until - Date.now()) / 1000)} s para reintentar.` : `PIN incorrecto (${a.fails} de 5 intentos antes de esperar).`;
-    go2.disabled = false; go2.textContent = 'Abrir'; p.focus();
-  }
-  p.addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
-  root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, NOMBRE),
-    card(field(kind === 'digits' ? 'Ingresa tu PIN' : 'Ingresa tu contraseña', p), err, go2),
-    h('p', { class: 'muted small center' }, 'Tus datos están en tu cuenta de Claude.')));
-  setTimeout(() => p.focus(), 50);
+      cloud.listen(); st = nuevo; resetIdle(); await giveCode(d, pin);
+    } }),
+    h('p', { class: 'muted small' }, 'Lo que tengas en la app independiente se trae después desde Más → Respaldo.')));
 }
 
 // ================= Estructura principal =================
 const VIEWS = {};
 // Cada sección tiene su color (fondo, pestaña y cifra principal). Depende de la pantalla y no de cómo se llegó a ella.
-const SECTION = Object.fromEntries(Object.entries({ debts: 'debts people person personEdit personPay debtPay debtNew splitwise plan plans', reports: 'reports', more: 'more settings icons rate accounts accountEdit invest goals goalEdit goal budgets recurring recurringFound recurringEdit categories categoryEdit backup restore security about import paste' }).flatMap(([k, v]) => v.split(' ').map(x => [x, k])));
+const SECTION = Object.fromEntries(Object.entries({ debts: 'debts people person personEdit personPay debtPay debtNew splitwise plan plans', reports: 'reports', more: 'more settings icons rate accounts accountEdit invest goals goalEdit goal budgets recurring recurringFound recurringEdit categories categoryEdit backup restore security recovery about import paste' }).flatMap(([k, v]) => v.split(' ').map(x => [x, k])));
 let looked = false;
 function render() {
   if (!st) return;
@@ -587,6 +604,7 @@ function alerts() {
   for (const b of budgetStatus(st, mk)) { const k = `tope|${b.cat.id}|${b.limit}|${mk}`; if (b.level !== 'over' || seen(k)) continue; const f = () => { markSeen(k); go('budgets'); }; // ya no se puede evitar: basta con saberlo una vez
     add('Otros avisos', '1', { key: k, once: true, ic: tile(catGlyph(b.cat), b.cat.color), title: b.cat.name, amount: money(b.spent - b.limit), sub: 'Presupuesto excedido', cta: 'Ver', run: f, open: f }); }
   if (!st.settings.balancesSet && st.txns.length) { const bal = accountBalances(st); if (activeAccs().some(a => !a.kind && bal[a.id] < 0)) { const f = () => go('accounts'); add('Otros avisos', '2', { key: 'saldos', ic: tile('scale', '#C2861A'), title: 'Registra el saldo de tus cuentas', sub: 'Una cuenta está en negativo', cta: 'Ver', run: f, open: f }); } }
+  if (!ui.demo && door().info() && !hasCode(door())) { const f = () => go('recovery'); add('Otros avisos', '1', { key: 'codigo', ic: tile('key-round', '#C2861A'), title: 'Crea tu código de recuperación', sub: 'Para entrar si olvidas tu PIN', cta: 'Crear', run: f, open: f }); }
   if (!CLOUD && !isStandalone() && !ui.demo) { const f = () => go('install'); add('Otros avisos', '3', { key: 'instalar', ic: tile('smartphone', '#0E6E68'), title: 'Instala la app', sub: 'Para abrirla desde su ícono', cta: 'Ver', run: f, open: f }); }
   const last = st.settings.lastBackupAt; const since = (Date.now() - new Date(last || st.settings.createdAt || 0)) / 864e5; // a quien recién empieza no se le pide un respaldo el primer día
   if (st.txns.length && since > (last ? st.settings.backupEveryDays || 7 : 3)) { const f = () => go('backup'); add('Otros avisos', '4', { key: `respaldo|${last || ''}`, ic: tile('hard-drive-download', '#1E8A60'), title: 'Guarda un respaldo', sub: last ? `Último respaldo: ${dayDate(isoDate(new Date(last)))}` : 'Aún no hay ninguno', cta: 'Ver', run: f, open: f }); }
@@ -1853,83 +1871,53 @@ VIEWS.restore = (p) => {
 };
 
 // ================= Seguridad =================
+const noDemo = () => ui.demo && !toast('Es una demostración: aquí no se cambia nada.'); // en la app independiente, la bóveda de verdad vive en el mismo teléfono
 VIEWS.security = () => {
-  if (CLOUD) {
-    const o = pinInput('digits', { placeholder: 'PIN actual' }), n1 = pinInput('digits', { placeholder: 'Nuevo' }), n2 = pinInput('digits', { placeholder: 'Repite el nuevo' });
-    const err = h('p', { class: 'err' }); const conf = h('input', { type: 'text', placeholder: 'Escribe BORRAR', autocapitalize: 'characters' });
-    const ch = btn('Cambiar PIN', async () => {
-      err.textContent = '';
-      if (!validPin(n1.value, 'digits')) return (err.textContent = 'Usa entre 6 y 12 dígitos.');
-      if (easyPin(n1.value)) return (err.textContent = EASY);
-      if (n1.value !== n2.value) return (err.textContent = 'No coinciden.');
-      ch.disabled = true;
-      if (!(await checkLock(o.value, st.lock))) { err.textContent = 'El PIN actual no es correcto.'; ch.disabled = false; return; }
-      st.lock = await makeLock(n1.value, 'digits'); o.value = n1.value = n2.value = ''; commit('PIN cambiado');
-    }, 'primary block');
-    return { title: 'Seguridad', body: [
-      card(h('h2', null, 'Bloqueo automático'),
-        field('Si no la usas por', select([[1, '1 minuto'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos']], st.settings.lockMinutes, v => { st.settings.lockMinutes = +v; resetIdle(); commit('Guardado'); })),
-        field('Si sales de la app por', select([[0, 'Bloquear al instante'], [30, '30 segundos'], [60, '1 minuto'], [300, '5 minutos']], st.settings.lockOnHideSeconds ?? 60, v => { st.settings.lockOnHideSeconds = +v; commit('Guardado'); })),
-        btn('Bloquear ahora', () => lock(), 'block')),
-      fold('Cambiar PIN', o, n1, n2, err, ch),
-      fold('Cómo se protegen tus datos', h('ul', { class: 'facts small' },
-        h('li', null, 'Viven en la base de datos de esta app, dentro de tu cuenta de Claude, en un espacio privado: solo tú (y Claude cuando trabaja para ti) puede leerlo.'),
-        h('li', null, 'El PIN protege esta pantalla, no tu cuenta: quien abra Claude en tu teléfono puede preguntarle por tus datos en el chat. Lo que de verdad los cuida es el bloqueo del teléfono y la seguridad de tu cuenta de Claude.'),
-        h('li', null, 'Nunca guardes números de tarjeta, de cuenta ni claves: la app solo usa nombres y saldos.'),
-        h('li', null, 'Tras 5 PIN incorrectos, hay que esperar cada vez más.'),
-        h('li', null, 'Puedes exportar todo en JSON o CSV cuando quieras (Más → Respaldo).'))),
-      fold('Borrar todos tus datos', h('p', { class: 'muted small' }, 'Elimina todos tus movimientos, cuentas y ajustes de tu cuenta de Claude. No se puede deshacer: exporta antes si los quieres guardar.'),
-        conf, btn('Borrar todo', async () => {
-          if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
-          if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
-          try { await cloud.wipe(); st = null; cloudWelcome(); }
-          catch (e) { console.error(e); st = null; toast('No se pudo borrar todo. Revisa tu conexión e inténtalo otra vez.', 'bad'); cloudBoot(); }
-        }, 'danger block'))] };
-  }
-  const kind = meta?.pinKind || 'digits';
-  const o = pinInput(kind, { placeholder: 'PIN actual' }); let nk = kind;
-  const n1 = pinInput(kind, { placeholder: 'Nuevo' }), n2 = pinInput(kind, { placeholder: 'Repite el nuevo' });
-  const err = h('p', { class: 'err' });
-  const inDemo = () => ui.demo && !toast('Es una demostración: aquí no se cambia nada.'); // la bóveda de verdad vive en el mismo teléfono
-  const ch = btn('Cambiar PIN', async () => {
-    err.textContent = ''; if (inDemo()) return;
-    if (!validPin(n1.value, nk)) return (err.textContent = nk === 'digits' ? 'Usa entre 6 y 12 dígitos.' : 'Usa al menos 8 caracteres.');
-    if (easyPin(n1.value)) return (err.textContent = EASY);
-    if (n1.value !== n2.value) return (err.textContent = 'No coinciden.');
-    ch.disabled = true;
-    try {
-      const r = await changePin(o.value, n1.value, meta);
-      const newMeta = { ...r.meta, pinKind: nk }; const box = await encryptJson(r.dek, st);
-      await saveChain; await db.setMany({ meta: newMeta, vault: box }); meta = newMeta; dek = r.dek;
-      o.value = n1.value = n2.value = ''; toast('PIN cambiado');
-    } catch { err.textContent = 'El PIN actual no es correcto.'; }
+  const d = door(), kind = d.kind(), any = !!d.info(), word = any ? 'Cambiar PIN' : 'Crear PIN'; let nk = kind; const o = pinInput(kind, { placeholder: 'PIN actual' }), n1 = newPinInput(kind, { placeholder: 'Nuevo' }), n2 = newPinInput(kind, { placeholder: 'Repite el nuevo' }), err = h('p', { class: 'err' });
+  const ch = btn(word, async () => {
+    if (ch.disabled || noDemo()) return; err.textContent = pinProblem(n1.value, n2.value, nk); if (err.textContent) return; ch.disabled = true; const bad = () => { err.textContent = 'El PIN actual no es correcto.'; ch.disabled = false; }, at = new Date().toISOString();
+    if (CLOUD) { if (!await checkLock(o.value, st.lock)) return bad(); st.lock = { ...await makeLock(n1.value, nk), at, rec: recList(st.lock) }; o.value = n1.value = n2.value = ''; return commit(any ? 'PIN cambiado' : 'PIN creado'); }
+    let r; try { r = await changePin(o.value, n1.value, meta); } catch { return bad(); }
+    try { const m = { ...r.meta, pinKind: nk, at, rec: recList(meta) }, box = await encryptJson(r.dek, st); await saveChain; await db.setMany({ meta: m, vault: box }); meta = m; dek = r.dek; o.value = n1.value = n2.value = ''; toast('PIN cambiado'); } catch (e) { console.error(e); err.textContent = 'No se pudo guardar. Intenta de nuevo.'; }
     ch.disabled = false;
   }, 'primary block');
-  const conf = h('input', { type: 'text', placeholder: 'Escribe BORRAR', autocapitalize: 'characters' });
+  const conf = h('input', { type: 'text', placeholder: 'Escribe BORRAR', autocapitalize: 'characters' }), code = recList(d.info()).find(r => r.ok);
+  const wipe = async () => {
+    if (noDemo()) return; if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
+    if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
+    if (!CLOUD) { await saveChain; await db.wipe(); st = null; dek = null; meta = null; ui.stack = []; ui.tab = 'home'; syncHistory(); return renderWelcome(); }
+    try { await cloud.wipe(); st = null; cloudWelcome(); }
+    catch (e) { console.error(e); st = null; toast('No se pudo borrar todo. Revisa tu conexión e inténtalo otra vez.', 'bad'); cloudBoot(); }
+  };
+  const li = t => h('li', null, t), facts = CLOUD ? ['Viven en la base de datos de esta app, dentro de tu cuenta de Claude, en un espacio privado: solo tú (y Claude cuando trabaja para ti) puede leerlo.',
+    'El PIN protege esta pantalla, no tu cuenta: quien use tu cuenta de Claude puede pedir tus datos en el chat. Lo que de verdad los cuida es el bloqueo del teléfono y la seguridad de esa cuenta.',
+    'Si olvidas el PIN y no tienes el código, pide en el chat de Claude que lo quite. Tus datos no se pierden, y al abrir la app se crea otro. Quien use tu cuenta de Claude también puede pedirlo; tu PIN dejaría de servir y en "Olvidé mi PIN" verías la fecha del cambio.',
+    'Nunca guardes números de tarjeta, de cuenta ni claves: la app solo usa nombres y saldos.', 'Puedes exportar todo en JSON o CSV cuando quieras (Más → Respaldo).']
+    : ['Se cifran con AES-256 usando una clave que sale de tu PIN (600.000 rondas de PBKDF2).', 'No hay servidor: nada sale del teléfono, y la app tiene bloqueada cualquier conexión externa.',
+      'Si olvidas el PIN, solo abren tus datos el código de recuperación o un respaldo. Nadie más puede recuperarlos.', 'Al salir de la app se tapa la pantalla para que no se vea en el selector de apps.',
+      'Si alguien copiara los datos de tu teléfono, un PIN de solo números se podría adivinar probando. Contra eso protege una contraseña con letras (en Cambiar PIN).'];
   return { title: 'Seguridad', body: [
     card(h('h2', null, 'Bloqueo automático'),
       field('Si no la usas por', select([[1, '1 minuto'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos']], st.settings.lockMinutes, v => { st.settings.lockMinutes = +v; resetIdle(); commit('Guardado'); })),
       field('Si sales de la app por', select([[0, 'Bloquear al instante'], [30, '30 segundos'], [60, '1 minuto'], [300, '5 minutos']], st.settings.lockOnHideSeconds ?? 60, v => { st.settings.lockOnHideSeconds = +v; commit('Guardado'); })),
       btn('Bloquear ahora', () => lock(), 'block')),
-    fold('Cambiar PIN', o, n1, n2,
-      btn(nk === 'digits' ? 'Usar contraseña con letras' : 'Usar PIN numérico', e => {
-        nk = nk === 'digits' ? 'text' : 'digits';
-        for (const x of [n1, n2]) { x.value = ''; if (nk === 'digits') { x.setAttribute('inputmode', 'numeric'); x.setAttribute('pattern', '[0-9]*'); } else { x.removeAttribute('inputmode'); x.removeAttribute('pattern'); } }
-        e.target.textContent = nk === 'digits' ? 'Usar contraseña con letras' : 'Usar PIN numérico';
-      }, 'link'), err, ch),
-    fold('Cómo se protegen tus datos', h('ul', { class: 'facts small' },
-      h('li', null, 'Se cifran con AES-256 usando una clave que sale de tu PIN (600.000 rondas de PBKDF2).'),
-      h('li', null, 'No hay servidor: nada sale del teléfono, y la app tiene bloqueada cualquier conexión externa.'),
-      h('li', null, 'Tras 5 PIN incorrectos, hay que esperar cada vez más.'),
-      h('li', null, 'Al salir de la app se tapa la pantalla para que no se vea en el selector de apps.'),
-      h('li', null, 'Si alguien copiara los datos de tu teléfono, un PIN de solo números se podría adivinar probando. Contra eso protege una contraseña con letras (arriba, en Cambiar PIN).'))),
-    fold('Borrar todo de este teléfono', h('p', { class: 'muted small' }, 'Elimina la bóveda y todos tus movimientos. No se puede deshacer; si no tienes respaldo, se pierden para siempre.'),
-      conf, btn('Borrar todo', async () => {
-        if (inDemo()) return;
-        if (conf.value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar', 'bad');
-        if (!await confirmBox('Última confirmación: ¿borrar todos tus datos?')) return;
-        await saveChain; await db.wipe(); st = null; dek = null; meta = null; ui.stack = []; ui.tab = 'home'; syncHistory(); renderWelcome();
-      }, 'danger block'))] };
+    !any ? null : h('div', { class: 'menu' }, h('button', { type: 'button', class: 'menu-i', onclick: () => go('recovery') }, tile('key-round', '#C2861A'), mt('Código de recuperación', code ? `Creado el ${dayDate(isoDate(new Date(code.at)))}` : 'Falta crearlo'), chev())),
+    fold(word, pinForm(d, any ? o : null, n1, n2, CLOUD ? null : btn(nk === 'digits' ? 'Usar contraseña con letras' : 'Usar PIN numérico', e => {
+      nk = nk === 'digits' ? 'text' : 'digits'; for (const x of [n1, n2]) { x.value = ''; digitsOnly(x, nk === 'digits'); } e.target.textContent = nk === 'digits' ? 'Usar contraseña con letras' : 'Usar PIN numérico'; }, 'link'), err, ch)),
+    fold('Cómo se protegen tus datos', h('ul', { class: 'facts small' }, facts.map(li), li('Tras 5 PIN incorrectos, hay que esperar cada vez más.'))),
+    fold(CLOUD ? 'Borrar todos tus datos' : 'Borrar todo de este teléfono', h('p', { class: 'muted small' }, CLOUD ? 'Elimina todos tus movimientos, cuentas y ajustes de tu cuenta de Claude. No se puede deshacer: exporta antes si los quieres guardar.' : 'Elimina la bóveda y todos tus movimientos. No se puede deshacer; si no tienes respaldo, se pierden para siempre.'), conf, btn('Borrar todo', wipe, 'danger block'))] };
+};
+// Propósito: crear un código de recuperación. Pide el PIN, porque quien tenga el código puede abrir la app.
+VIEWS.recovery = p => {
+  const d = door(); if (p._code) return { title: 'Código de recuperación', body: [codeCard(d, p._code, () => { delete p._code; back(); toast('Código guardado'); })] };
+  const o = pinInput(d.kind(), { placeholder: 'PIN actual' }), err = h('p', { class: 'err' });
+  const make = btn('Crear código', async () => {
+    if (make.disabled || noDemo()) return; if (!o.value) return (err.textContent = 'Escribe tu PIN.'); make.disabled = true; make.textContent = 'Creando…'; const pin = o.value, code = newCode();
+    try { if (CLOUD) { if (!await checkLock(pin, st.lock)) throw null; } else await unlockVault(pin, meta).catch(() => { throw null; }); await d.makeRec(pin, code); p._code = code; render(); }
+    catch (e) { if (e) console.error(e); err.textContent = e ? 'No se pudo guardar. Intenta de nuevo.' : 'El PIN no es correcto.'; o.value = ''; make.disabled = false; make.textContent = 'Crear código'; }
+  }, 'primary block');
+  o.addEventListener('keydown', e => { if (e.key === 'Enter') make.click(); });
+  return { title: 'Código de recuperación', body: [card(h('p', null, 'Sirve para crear otro PIN si olvidas el tuyo. Se usa una sola vez.'), hasCode(d) ? h('p', { class: 'muted small' }, 'Ya tienes uno. Si creas otro, el anterior deja de servir cuando confirmes el nuevo.') : null, pinForm(d, field('Escribe tu PIN', o), err, make))] };
 };
 
 const aboutMoney = () => [h('h2', null, 'Qué cuenta como gasto tuyo'), h('p', null, 'Solo tu parte. Si pagas una cena de 90 y la divides entre tres, tu gasto es 30: los otros 60 quedan en Deudas, y cuando te los devuelven no cuentan como ingreso. Pagar tu tarjeta tampoco es un gasto, porque cada compra ya se contó.'),
