@@ -466,7 +466,7 @@ select.filtro.on { background-color: var(--accent-soft); border-color: var(--acc
 .evo-l { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); } .evo-l i { width: 20px; border-top: 2px dotted var(--coral); }
 .leg .ln small { display: block; font-size: 13px; font-weight: 600; } .leg .lbar { height: 6px; }
 
-/* Preguntarle a Claude, junto a los números */
+/* Chat con Claude: burbujas y datos */
 .pregunta { padding: 14px; } .preg-l { display: flex; align-items: center; gap: 10px; background: var(--field); border: 1px solid var(--line); border-radius: 18px; padding: 4px 4px 4px 12px; } .preg-l:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .preg-l input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; min-height: 44px; } .preg-l input:focus { box-shadow: none; }
 .enviar { flex: none; width: 44px; height: 44px; border: 0; border-radius: 14px; padding: 0; color: var(--accent-ink); background: linear-gradient(145deg, var(--accent-2), var(--accent)); display: grid; place-items: center; } .enviar svg { width: 20px; height: 20px; } .enviar:disabled { opacity: .45; }
@@ -684,4 +684,9 @@ header.top:not(.root) .btn.preguntar { flex: none; margin: 0 6px 0 0; }
 body.escribiendo .modal.arriba .sheet { max-height: calc(max(50vh, min(300px, 100vh - 24px)) - 12px - var(--safe-t)); overflow-y: auto; } body.escribiendo .modal.arriba .sheet.tall { overflow: hidden; }
 body.escribiendo #app::after { content: ""; display: block; height: 55vh; } /* para poder subir hasta el último campo de la página */
 body.escribiendo .toast { top: calc(12px + var(--safe-t)); bottom: auto; z-index: 70; }
-.modal .sheet .preg-l { flex: none; margin: 0 0 4px; }
+
+/* Chat con Claude: la caja arriba, lo más reciente debajo */
+.compon { position: sticky; top: calc(52px + var(--safe-t)); z-index: 4; margin: 0 -16px; padding: 4px 16px 12px; background: linear-gradient(to top, rgba(0, 0, 0, 0), var(--bg) 12px); } .compon .preg-l { align-items: flex-end; box-shadow: var(--shadow); background: var(--card); padding: 6px 6px 6px 14px; } .compon textarea { flex: 1; min-width: 0; height: 56px; min-height: 0; margin: 0; padding: 6px 0; border: 0; background: transparent; resize: none; line-height: 1.35; } .compon textarea:focus { box-shadow: none; outline: none; }
+.turno { padding: 6px 0 10px; } .turno + .turno { border-top: 1px solid var(--line-soft); padding-top: 16px; } .charla .sub { margin-top: 20px; } .charla > p.muted { background: none; padding: 0; max-width: none; } .charla div.ella > .btn { margin-top: 12px; } .charla div.ella.err p { color: var(--neg); }
+.charla .reg .revs { padding: 0; margin: 4px -8px 0 0; } .charla .reg p.err { margin: 6px 0; padding: 0; background: none; color: var(--neg); font-weight: 500; } .charla .reg p.tx-s { padding: 0; margin: 6px 0 0; font-size: 13.5px; font-weight: 500; }
+.campo small { flex: 0 0 38%; min-width: 0; color: var(--muted); font-size: 14.5px; font-weight: 550; } .campo .dt { text-align: right; } .campo.falta .dt { color: var(--neg); font-weight: 650; }

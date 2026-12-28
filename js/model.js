@@ -316,7 +316,7 @@ export function unpayTxn(st, t) {
 export function maybePaid(st, { name, amount, date, type = 'expense', cur = 'PEN' }, ref = today()) {
   const used = new Set(st.plans.flatMap(pl => Object.values(pl.paid || {}).map(x => x?.txnId)).concat(st.recurring.flatMap(r => Object.values(r.paidWith || {}))).filter(Boolean));
   const words = x => new Set(norm(x).split(/[^a-z0-9ñ]+/).filter(w => w.length > 3)); const mine = words(name); const from = addDays(date, -20), to = ref > addDays(date, 25) ? addDays(date, 25) : ref;
-  const list = st.txns.filter(t => t.type === type && !used.has(t.id) && t.source !== 'fijo' && t.source !== 'cuotas' && t.date >= from && t.date <= to && accCur(st, t.accountId) === cur).map(t => {
+  const list = st.txns.filter(t => [].concat(type).includes(t.type) && !used.has(t.id) && t.source !== 'fijo' && t.source !== 'cuotas' && t.date >= from && t.date <= to && accCur(st, t.accountId) === cur).map(t => {
     const near = Math.abs(t.amount - amount) <= amount * 0.15, common = [...words(t.note)].some(w => mine.has(w)); return { t, score: (t.amount === amount ? 2 : 0) + (common && near ? 3 : 0) }; }).filter(x => x.score);
   return list.sort((a, b) => b.score - a.score || Math.abs(daysBetween(date, a.t.date)) - Math.abs(daysBetween(date, b.t.date)))[0]?.t || null;
 }

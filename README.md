@@ -31,7 +31,7 @@ y cómo registra Claude un movimiento están en `DATOS.md`.
 La app no depende de Claude: es HTML, CSS y JavaScript sin compilación ni dependencias.
 1. En la versión de Claude: **Más → Respaldo → Exportar todo (JSON)**, o el respaldo cifrado.
 2. En la app independiente: crear el PIN y **Más → Respaldo → Elegir archivo de respaldo**.
-Se conserva todo. Fuera de Claude no existen las preguntas en Reportes ni el registro directo desde el chat;
+Se conserva todo. Fuera de Claude no existe el chat para registrar y preguntar ni el registro directo desde Claude;
 en su lugar, **Más → Ajustes → Pegar desde tu IA** sirve con cualquier IA. Para leer los datos sin la app:
 `python3 tools/leer_exportacion.py <archivo.json> <carpeta>`.
 Para publicarla en otro lugar basta copiar esta carpeta a cualquier servidor web con HTTPS.
