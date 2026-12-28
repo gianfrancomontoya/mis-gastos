@@ -324,7 +324,8 @@ const pinProblem = (a, b, kind) => !validPin(a, kind) ? (kind === 'digits' ? 'Us
 const PLACE = CLOUD ? ['claude', 'En tu cuenta de Claude', 'sparkles', 'en Claude'] : ['telefono', 'Solo en este teléfono', 'smartphone', 'en el teléfono'];
 const placeTag = d => h('p', { class: 'lugar ' + d.place[0] }, glyph(d.place[2]), h('span', null, d.place[1]));
 const pinForm = (d, ...c) => h('form', { onsubmit: e => e.preventDefault() }, h('input', { type: 'text', class: 'sr', name: 'usuario', autocomplete: 'username', value: `${NOMBRE} ${d.place[3]}`, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }), ...c);
-const frontPage = (d, title, ...c) => { root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, title), placeTag(d), ...c)); window.scrollTo(0, 0); };
+const verTag = () => h('p', { class: 'version num' }, `Versión ${APP_VERSION}`); // al pie de toda pantalla de entrada, antes del PIN
+const frontPage = (d, title, ...c) => { root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, title), placeTag(d), ...c, verTag())); window.scrollTo(0, 0); };
 // Tarjeta para crear un PIN. `save(pin, tipo)` devuelve cuando ya quedó guardado; si falla, el PIN de antes sigue valiendo.
 function newPinCard(d, { title = 'Crea tu PIN', note, ok, busy = 'Guardando…', letters = !CLOUD, save, fail = () => 'No se pudo guardar. Intenta de nuevo.' }) {
   let kind = 'digits'; const err = h('p', { class: 'err' });
@@ -351,7 +352,7 @@ function renderWelcome() {
   root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE), placeTag(d),
     h('p', { class: 'muted' }, 'Tu app privada de gastos. Todo se guarda cifrado en este teléfono: no hay servidor, cuentas ni anuncios.'),
     !isStandalone() ? installNote() : null,
-    newPinCard(d, { note: 'Con él se cifran tus datos. En el siguiente paso recibes un código para entrar si lo olvidas.', ok: 'Crear mi bóveda', busy: 'Creando…', fail: e => 'No se pudo crear la bóveda: ' + e.message, save: async (pin, kind) => { await newVault(pin, kind, newState()); await giveCode(d, pin); } })));
+    newPinCard(d, { note: 'Con él se cifran tus datos. En el siguiente paso recibes un código para entrar si lo olvidas.', ok: 'Crear mi bóveda', busy: 'Creando…', fail: e => 'No se pudo crear la bóveda: ' + e.message, save: async (pin, kind) => { await newVault(pin, kind, newState()); await giveCode(d, pin); } }), verTag()));
 }
 async function newVault(pin, kind, data) {
   const v = await createVault(pin), m = { ...v.meta, pinKind: kind, at: new Date().toISOString() };
@@ -459,7 +460,7 @@ function redrawIfIdle() {
 }
 async function cloudBoot() {
   const msg = h('p', { class: 'muted' }, 'Abriendo tus datos…');
-  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE), msg));
+  root.replaceChildren(h('main', { class: 'welcome' }, logo(), h('h1', null, NOMBRE), msg, verTag()));
   const slow = setTimeout(() => { msg.textContent = 'Está tardando más de lo normal. Revisa tu conexión; sigo intentando.'; }, 10000);
   cloud = await cloudConnect(90000);
   if (!cloud) { clearTimeout(slow); msg.textContent = 'No pude abrir tus datos. Abre la app desde tu cuenta de Claude, con la sesión iniciada.'; return; }
@@ -483,7 +484,7 @@ function cloudWelcome() {
       cloud.attach(nuevo); if (!await cloud.push()) { cloud.attach(null); clearTimeout(cloud.timer); throw new Error('no se guardó'); }
       cloud.listen(); st = nuevo; resetIdle(); await giveCode(d, pin);
     } }),
-    h('p', { class: 'muted small' }, 'Lo que tengas en la app independiente se trae después desde Más → Respaldo.')));
+    h('p', { class: 'muted small' }, 'Lo que tengas en la app independiente se trae después desde Más → Respaldo.'), verTag()));
 }
 
 // ================= Estructura principal =================

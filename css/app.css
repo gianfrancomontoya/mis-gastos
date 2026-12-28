@@ -122,11 +122,13 @@ textarea { font-family: ui-monospace, Menlo, monospace; font-size: 16px; resize:
 .lbl-i { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 
 /* ---------- Bienvenida / bloqueo ---------- */
-.welcome { max-width: 440px; margin: 0 auto; padding: calc(var(--safe-t) + 52px) 20px 40px; text-align: center; min-height: 100vh; }
+.welcome { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; box-sizing: border-box; padding: calc(var(--safe-t) + 52px) 20px calc(env(safe-area-inset-bottom, 0px) + 18px); text-align: center; min-height: 100vh; min-height: 100dvh; }
+.version { margin: auto 0 0; padding-top: 24px; color: var(--muted); font-size: 13px; }
 .welcome::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 70vh; z-index: -1; pointer-events: none; background: radial-gradient(120% 70% at 50% -10%, var(--accent-soft), rgba(0, 0, 0, 0) 65%); }
 .welcome .card { text-align: left; margin-top: 22px; }
 .welcome h1 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; margin: 16px 0 4px; }
-.lugar { display: flex; align-items: center; gap: 7px; width: fit-content; margin: 8px auto 0; padding: 7px 14px 7px 11px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; font-weight: 700; } .lugar svg { width: 17px; height: 17px; }
+.welcome > * { flex-shrink: 0; }
+.lugar { white-space: nowrap; display: flex; align-items: center; gap: 7px; width: fit-content; margin: 8px auto 0; padding: 7px 14px 7px 11px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; font-weight: 700; } .lugar svg { width: 17px; height: 17px; }
 .lugar.claude svg { color: #8a78c4; } .lugar.telefono svg { color: #1e8a60; }
 .codigo { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 14px 0 12px; user-select: all; -webkit-user-select: all; } .codigo span { padding: 12px 4px; border-radius: 16px; background: var(--accent-soft); color: var(--text); font-size: 23px; font-weight: 800; letter-spacing: .12em; text-align: center; }
 input.cod { text-transform: uppercase; letter-spacing: .06em; font-weight: 700; text-align: center; } input.cod::placeholder { text-transform: none; letter-spacing: normal; font-weight: 500; }

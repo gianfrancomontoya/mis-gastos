@@ -38,7 +38,7 @@ Todo pasa por `js/claude.js`. La regla: **Claude interpreta y la app decide.** S
 - **Sin poderes**: no pasar `tools`, `webSearch` ni `images` a `sample`, ni declarar `mcp`, `artifact` u otra capacidad que deje a la página reescribirse o leer otros datos.
 - Lo escrito por personas viaja en un solo JSON, limpio de letras invisibles (`limpio`) y con largo máximo. `esOrden` corta frases dirigidas a la IA; es una ayuda, no la barrera, y no debe rechazar frases normales (`NORMALES` en `tests/casos-claude.mjs`).
 - Todo cambio aquí pasa por `tests/claude.test.mjs`, donde el modelo simulado siempre obedece al atacante. Un ataque nuevo se agrega a `tests/casos-claude.mjs`.
-- Recuperar el PIN: las dos versiones usan las mismas pantallas (`lockScreen`, `forgotScreen`, `newPinScreen`) y cada una pone su puerta (`phoneDoor`, `claudeDoor`). Toda pantalla sin PIN dice en cuál estás. El código se muestra una vez y nunca se guarda; sirve una sola vez. Nada cambia hasta que el PIN nuevo quedó guardado. Ver `tests/pin.test.mjs`.
+- Recuperar el PIN: las dos versiones usan las mismas pantallas (`lockScreen`, `forgotScreen`, `newPinScreen`) y cada una pone su puerta (`phoneDoor`, `claudeDoor`). Toda pantalla sin PIN dice en cuál estás. Al pie de todas va la versión (`verTag`), y en ningún otro lugar salvo Ajustes. El código se muestra una vez y nunca se guarda; sirve una sola vez. Nada cambia hasta que el PIN nuevo quedó guardado. Ver `tests/pin.test.mjs`.
 - El PIN se comprueba con código antes de mostrar nada; la IA no participa y no se puede llamar con la app bloqueada.
 
 ## Sirve para cualquier persona y teléfono

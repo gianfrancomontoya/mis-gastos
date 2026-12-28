@@ -89,3 +89,9 @@ test('teléfono: sin código, solo un respaldo que abre reemplaza los datos; ant
 test('empezar de cero en el teléfono: el PIN lleva directo a su código, y el gestor de contraseñas reconoce los campos', async () => {
   const { db, a } = await solo(null), doc = a.w.document; await a.hasta(() => a.boton('Crear mi bóveda'), 'bienvenida'); assert.deepEqual([...doc.querySelectorAll('input.pin')].map(i => i.autocomplete), ['new-password', 'new-password']); assert.match(doc.querySelector('[autocomplete=username]').value, /en el teléfono$/); await otroPin(a, '739204', 'Crear mi bóveda'); const code = await a.codigo(); assert.equal(h1(a), 'Inicio'); await bloquear(a); assert.equal(doc.querySelector('input.pin').autocomplete, 'current-password'); assert.ok(await olvide(a, code)); await db.wipe();
 });
+
+test('la versión se ve al pie de toda pantalla de entrada, en las dos versiones, y una sola vez', async () => {
+  const v = `Versión ${(await import('node:fs')).readFileSync(path.join(RAIZ, 'js/app.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1]}`, pie = a => { const m = a.w.document.querySelector('main.welcome'); assert.equal(m.lastElementChild.textContent, v); assert.equal(m.textContent.split(v).length, 2); };
+  const a = await enClaude(); await a.hasta(() => a.boton('Abrir'), 'PIN'); pie(a); await a.toca('Olvidé mi PIN'); pie(a); const n = await abrir({ modo: 'claude', db: new DbFalsa({}) }); await n.hasta(() => n.boton('Crear mi PIN y empezar'), 'bienvenida'); pie(n);
+  const { db, a: b } = await solo(await estadoCompleto()); await b.hasta(() => b.boton('Abrir'), 'PIN'); pie(b); await b.toca('Olvidé mi PIN'); pie(b); await b.toca('Restaurar un respaldo'); pie(b); const w = (await solo(null)); await w.a.hasta(() => w.a.boton('Crear mi bóveda'), 'bienvenida'); pie(w.a); await db.wipe();
+});
