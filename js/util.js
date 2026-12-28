@@ -137,3 +137,5 @@ export function inkOn(color) {
   const c = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)), l = c.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
   return 1.05 / (l + 0.05) >= 3 ? '#ffffff' : '#' + c.map(v => Math.round(v * 0.3).toString(16).padStart(2, '0')).join('');
 }
+// Alto que queda libre sobre el teclado: el de la página si se achicó, el visible si el teléfono lo informa, y si no, la mitad
+export const altoLibre = (antes, ahora, visible) => (ahora < antes - 120 ? ahora : visible && visible < ahora - 120 ? Math.round(visible) : Math.round(ahora / 2));

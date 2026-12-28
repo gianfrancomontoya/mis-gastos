@@ -1,11 +1,11 @@
-import { h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, dayDate, shortDate, norm, isoDate, uid, validIso, addDays, parsePhone, showPhone, inkOn } from './util.js';
+import { altoLibre, h, s as svgEl, money, signedMoney, parseAmount, centsToInput, today, monthKey, shiftMonth, monthName, dayLabel, dayDate, shortDate, norm, isoDate, uid, validIso, addDays, parsePhone, showPhone, inkOn } from './util.js';
 import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup, newCode, plainCode, wrapWithCode } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, totals, PERIODS, periodOf, shiftPeriod, inPeriod, comparePeriod, periodBars, daysBetween, payRecurring, unpayTxn, maybePaid, isLoan, loanRate, loanPer, loanTable, loanCost, loanCapital, yearly, whoOf, planLeft, parties, debtSides, groupTxns, removeTxns, asCuota, cuotasByMonth, budgetStatus, limitIn, setLimit, nextLimit, firstLimit, joinLimits, debtOpen, peopleList, peopleBalances, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, places, isRide, planAccount,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, openDebtsOf, creditInfo, creditAlerts,
   planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, setCardDates, cardCycle, lastCycle, cardShifts, planFirst, planTotal, cuotaDate, problemIn, looksLikeNumber } from './model.js';
 import { parseMonefy, planImport, includeMaybe, applyImport, parsePaste, applyPaste, exportCsv, exportJson, readExport, parseSplitwise } from './io.js';
-import { MAX_TEXTO, OTROS, NO_ENTENDIDO, esOrden, pedido, leerMensaje, resumenConsulta, responder } from './claude.js';
+import { MAX_TEXTO, OTROS, NO_ENTENDIDO, textoDe, esOrden, pedido, leerMensaje, resumenConsulta, responder } from './claude.js';
 import { REGISTROS, revisar, elegir, juntar, guardar, destinos, destino, enlace, cuentasPara, metasPropias, monedaDe, tipoCat } from './registro.js';
 import { evolution } from './charts.js';
 import { GLYPHS } from './glyphs.js';
@@ -69,15 +69,23 @@ const touch = () => matchMedia('(pointer: coarse)').matches;
 const isText = el => !!el?.matches?.('textarea, input') && !el.readOnly && !['date', 'checkbox', 'radio', 'file', 'color', 'range', 'button', 'hidden'].includes(el.type);
 let touchedAt = 0, typingOff = null;
 document.addEventListener('pointerdown', () => { touchedAt = Date.now(); }, { capture: true, passive: true });
-function startTyping(el) { if (!isText(el) || !touch()) return; clearTimeout(typingOff); document.body.classList.add('escribiendo'); setTimeout(() => reveal(el), 350); }
+function startTyping(el) { if (!isText(el) || !touch()) return; clearTimeout(typingOff); const c = document.body.classList; if (!c.contains('escribiendo')) altoAntes = [window.innerWidth, window.innerHeight]; c.add('escribiendo'); c.toggle('en-caja', !!el.closest('.compon')); medirLibre(); setTimeout(() => reveal(el), 350); }
+// En los chats la caja va abajo, debajo de lo último, como en cualquier chat. Al escribir, el chat entero ocupa solo la parte que queda libre sobre el teclado, con la caja en su borde.
+// Se cuenta con la mitad de la pantalla. Si el teléfono sí informa cuánto queda (achica la página o la parte visible), se usa esa medida, que es más exacta.
+let altoAntes = [0, 0];
+function medirLibre() { if (!document.body.classList.contains('en-caja')) return; if (window.innerWidth !== altoAntes[0]) altoAntes = [window.innerWidth, window.innerHeight]; document.body.style.setProperty('--libre', `${altoLibre(altoAntes[1], window.innerHeight, window.visualViewport?.height)}px`); }
+window.addEventListener('resize', medirLibre); window.visualViewport?.addEventListener?.('resize', medirLibre); window.visualViewport?.addEventListener?.('scroll', () => { if (document.body.classList.contains('en-caja')) window.scrollTo(0, 0); });
+// Con el teclado abierto, tocar fuera de la caja lo cierra. Va en el clic, cuando el botón tocado ya hizo lo suyo
+document.addEventListener('click', e => { if (document.body.classList.contains('en-caja') && !e.target.closest?.('.compon')) { const a = document.activeElement; if (a?.closest?.('.compon')) a.blur(); } });
 document.addEventListener('focusin', e => { if (Date.now() - touchedAt < 1000) startTyping(e.target); }); // sin un toque, el iPhone enfoca pero no abre el teclado
 document.addEventListener('click', e => { if (!document.body.classList.contains('escribiendo')) startTyping(e.target); });
 // Al soltar se espera un momento: si el botón se moviera antes de terminar el toque, el toque se perdería
-document.addEventListener('focusout', () => { clearTimeout(typingOff); typingOff = setTimeout(() => { if (!isText(document.activeElement)) document.body.classList.remove('escribiendo'); }, 300); });
+document.addEventListener('focusout', () => { clearTimeout(typingOff); typingOff = setTimeout(() => { if (!isText(document.activeElement)) document.body.classList.remove('escribiendo', 'en-caja'); }, 300); });
 // Deja el campo, y el botón de su formulario si cabe, en la mitad de arriba. Si el teléfono ya lo acomodó, no hace nada.
 function reveal(el) {
   if (!el.isConnected || document.activeElement !== el) return; const f = el.getBoundingClientRect(), box = el.closest('.sheet-b');
   if (box) { const b = box.getBoundingClientRect(); if (f.bottom > b.bottom - 6) box.scrollTop += f.bottom - b.bottom + 12; else if (f.top < b.top) box.scrollTop -= b.top - f.top + 6; return; }
+  if (el.closest('.compon')) return window.scrollTo(0, 0); // el chat ya cabe entero: si el teléfono movió la página, vuelve a su lugar
   if (el.closest('.modal') || window.visualViewport?.offsetTop > 0) return;
   const free = window.innerHeight * .5, next = el.closest('.card, form')?.querySelector('.btn.primary')?.getBoundingClientRect(), end = next && next.bottom > f.bottom && next.bottom - f.top < free - 96 ? next.bottom : f.bottom;
   const by = Math.min(end + 12 - free, f.top - 84); if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
@@ -289,7 +297,7 @@ window.addEventListener('pagehide', () => document.body.classList.add('shield'))
 window.addEventListener('pageshow', () => { if (!hiddenAt) document.body.classList.remove('shield'); });
 function lock(reason) {
   if (ui.demo) { location.replace(location.pathname); return; }
-  Object.assign(chat, { items: [], text: '', last: null, pend: [], en: null, busy: false });
+  for (const c of Object.values(charlas)) Object.assign(c, nuevaCharla());
   document.querySelectorAll('.modal, .toast').forEach(x => x.remove()); // un diálogo abierto no se queda encima del bloqueo
   if (CLOUD) held = st || held; else dek = null;
   clearTimeout(idleTimer); st = null; ui.stack = []; ui.tab = 'home'; syncHistory(); root.replaceChildren();
@@ -347,7 +355,7 @@ const PLACE = CLOUD ? ['claude', 'En tu cuenta de Claude', 'sparkles', 'en Claud
 const placeTag = d => h('p', { class: 'lugar ' + d.place[0] }, glyph(d.place[2]), h('span', null, d.place[1]));
 const pinForm = (d, ...c) => h('form', { onsubmit: e => e.preventDefault() }, h('input', { type: 'text', class: 'sr', name: 'usuario', autocomplete: 'username', value: `${NOMBRE} ${d.place[3]}`, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }), ...c);
 const verTag = () => h('p', { class: 'version num' }, `Versión ${APP_VERSION}`); // al pie de toda pantalla de entrada, antes del PIN
-const frontPage = (d, title, ...c) => { root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, title), placeTag(d), ...c, verTag())); window.scrollTo(0, 0); };
+const frontPage = (d, title, ...c) => { document.body.classList.remove('chat'); root.replaceChildren(h('main', { class: 'welcome lock' }, logo(), h('h1', null, title), placeTag(d), ...c, verTag())); window.scrollTo(0, 0); };
 // Tarjeta para crear un PIN. `save(pin, tipo)` devuelve cuando ya quedó guardado; si falla, el PIN de antes sigue valiendo.
 function newPinCard(d, { title = 'Crea tu PIN', note, ok, busy = 'Guardando…', letters = !CLOUD, save, fail = () => 'No se pudo guardar. Intenta de nuevo.' }) {
   let kind = 'digits'; const err = h('p', { class: 'err' });
@@ -538,7 +546,7 @@ function render() {
       k === 'add' ? h('button', { type: 'button', class: 'tab add', onclick: () => go('edit', {}) }, h('i', null, icon('plus', 2.6)), h('span', null, 'Registrar'))
         : h('button', { type: 'button', class: 'tab' + (ui.tab === k && !top ? ' on' : ''), onclick: () => tab(k) }, icon(ic, 1.9), h('span', null, l))));
   document.body.dataset.sec = v.sec || SECTION[name] || 'home';
-  const key = name + ':' + ui.stack.length; const main = h('main', { class: 'content' + (key !== ui.lastKey ? ' enter' : '') }, v.body); ui.lastKey = key;
+  const key = name + ':' + ui.stack.length; document.body.classList.toggle('chat', !!v.chat); const main = h('main', { class: 'content' + (v.chat ? ' sala' : '') + (key !== ui.lastKey ? ' enter' : '') }, v.body); ui.lastKey = key;
   // Guardar queda siempre a la vista, con el mensaje de error pegado encima, aunque el formulario sea largo
   const e = main.querySelector(':scope > .err'), ok = e?.nextElementSibling; if (ok?.matches('.btn.primary')) { const pie = h('div', { class: 'pie' }); e.before(pie); pie.append(e, ok); }
   root.replaceChildren(...[header, ui.demo ? h('div', { class: 'demo-bar' }, 'Demostración con datos inventados: nada se guarda.') : null, main,
@@ -968,7 +976,7 @@ VIEWS.edit = (p) => {
     ui.stack.pop(); commit('Movimiento borrado');
   }
   const skip = () => { (rec.skipped ||= []).push(p.month); ui.stack.pop(); commit('Omitido este mes'); };
-  return { title: special ? TYPES[editing.type].label : editing ? 'Editar movimiento' : 'Registrar', solo: true, action: !editing && !rec && !plan0 ? claudeBtn() : null, body: [kindSeg,
+  return { title: special ? TYPES[editing.type].label : editing ? 'Editar movimiento' : 'Registrar', solo: true, action: !editing && !rec && !plan0 ? claudeBtn('registrar') : null, body: [kindSeg,
     h('label', { class: 'amtbox' }, sym, amt),
     fixedAmount ? h('p', { class: 'muted small center' }, 'El monto está unido a una deuda. Para cambiarlo, bórralo y regístralo de nuevo.') : null,
     h('div', { class: 'conlista' }, h('div', { class: 'form' }, h('div', { class: 'line' }, note), h('div', { class: 'line two' }, catEl, dateEl), accLine, instBox, toEl ? h('div', { class: 'line' }, toEl) : null,
@@ -983,10 +991,10 @@ function lastAccount() { const id = st.settings.lastAccountId; const a = id && b
 
 // ================= Reportes =================
 // Propósito: entender un periodo. De lo general al detalle: cuánto gasté y cuánto cambió, cómo evolucionó, y en qué categorías.
-// El chat con Claude está en el encabezado, que siempre queda a la vista.
+// Preguntar a Claude está en el encabezado, que siempre queda a la vista.
 VIEWS.reports = () => {
   const p = period(), f = ui.repF ||= { cat: '', acc: '' }; if (f.cat && !byId(st.categories, f.cat)) f.cat = ''; if (f.acc && !byId(st.accounts, f.acc)) f.acc = '';
-  const head = { title: 'Reportes', action: claudeBtn() };
+  const head = { title: 'Reportes', action: claudeBtn('preguntar') };
   if (!st.txns.length) return { ...head, body: [empty('Sin datos todavía', 'Los reportes aparecen cuando registras movimientos.')] };
   const t = totals(st, p, f), c = comparePeriod(st, p, f), whole = f.cat ? totals(st, p, { acc: f.acc }).exp : 0;
   // Las barras solo se corren cuando el periodo elegido queda fuera
@@ -1736,14 +1744,15 @@ function aiInstructions() {
     `Cuentas: ${moneyAccs().map(a => a.name).join(', ')}.`, 'Si falta el monto, la cuenta o la categoría, pregúntame antes de inventarlo.'].join('\n');
 }
 // ================= Claude dentro de la app (solo en tu cuenta de Claude) =================
-// Un solo chat para registrar y preguntar, desde el encabezado de Registrar y de Reportes. Si aquí no se puede usar, no aparece nada.
+// Dos chats, cada uno con un solo propósito: el de Registrar anota y el de Reportes responde. Si aquí no se puede usar, no aparece nada.
 let sample = null;
 async function findClaude() { if (!CLOUD || sample) return; try { sample = await globalThis.claude.use('sample'); } catch { sample = null; } if (sample && st) redrawIfIdle(); }
 const askError = e => (e?.code === 'rate_limited' ? 'Claude está ocupado. Intenta en un momento.' : e?.code === 'not_granted' ? 'Falta tu permiso para usar Claude aquí.' : 'No se pudo conectar con Claude. Intenta otra vez.');
-const claudeBtn = () => (sample ? h('button', { type: 'button', class: 'btn preguntar', 'aria-label': 'Chat con Claude', onclick: () => go('claude') }, glyph('sparkles'), h('span', null, 'Claude')) : null);
-// La conversación sobrevive a que la pantalla se vuelva a dibujar y se borra al bloquear o cerrar la app.
+const CHAT = { registrar: { boton: 'Con Claude', titulo: 'Registrar con Claude', ph: 'Gasté 20 en taxi y Ana me pagó 50' }, preguntar: { boton: 'Preguntar', titulo: 'Preguntar a Claude', ph: '¿Cuánto gasté en taxi este mes?' } };
+const claudeBtn = modo => (sample ? h('button', { type: 'button', class: 'btn preguntar', 'aria-label': CHAT[modo].titulo, onclick: () => go('claude', { modo }) }, glyph('sparkles'), h('span', null, CHAT[modo].boton)) : null);
+// Cada conversación sobrevive a que la pantalla se vuelva a dibujar y se borra al bloquear o cerrar la app.
 // items: [{ q, busy?, partes: [{ r } | { otro } | { t, err? }], hecho? }]; pend: registros sin guardar, siempre en una sola tarjeta, la del mensaje `en`.
-const chat = { items: [], text: '', busy: false, draw: null, last: null, pend: [], en: null, n: 0 };
+const nuevaCharla = () => ({ items: [], text: '', busy: false, inp: null, draw: null, last: null, pend: [], en: null, err: '', n: 0 }), charlas = { registrar: nuevaCharla(), preguntar: nuevaCharla() };
 const ETIQUETA = { type: 'Tipo', amount: 'Monto', note: 'Descripción', date: 'Fecha', cat: 'Categoría', acc: 'Cuenta', to: 'Hacia', toAmount: 'Monto recibido', person: 'Persona', target: 'Deuda', goal: 'Meta', cuotas: 'Cuotas', medio: 'Medio de pago', month: 'Desde', day: 'Día del mes', limit: 'Fecha límite', split: 'Dividir con', link: 'Pago pendiente', ya: 'Pago ya registrado' };
 // Deshacer solo vale mientras nada de eso haya cambiado después; luego se corrige desde Buscar, como todo
 const huella = () => canon([st.txns.length, st.txns.map(t => t.updatedAt || '').sort().at(-1), st.debts, st.plans, st.goals, st.recurring, st.budgets, st.accounts, st.people]);
@@ -1761,7 +1770,7 @@ function valor(it, k) {
 const titulo = it => { const x = it.txn, p = x.person, c = !it.pide.includes('cat') && valor(it, 'cat'); return ({ owed: p ? `${p} te debe` : 'Te deben', iowe: p ? `Le debes a ${p}` : 'Debes', lend: p ? `Le prestaste a ${p}` : 'Prestaste', borrow: p ? `${p} te prestó` : 'Te prestaron', got: p ? `${p} te pagó` : 'Te pagaron una deuda', gave: p ? `Le pagaste a ${p}` : 'Pagaste una deuda', cuota: destino(st, x)?.pl?.name || 'Pago de cuota', save: 'Ahorro', take: 'Retiro del ahorro', budget: c ? `Presupuesto de ${c}` : 'Presupuesto', balance: 'Saldo de una cuenta' })[x.type] || x.note || c || REGISTROS[x.type].n; };
 const dibujo = it => { const x = it.txn, c = byId(st.categories, x.cat); return c && ['expense', 'income', 'budget', 'buy', 'fixed'].includes(x.type) ? tile(catGlyph(c), c.color) : tile({ transfer: 'arrow-left-right', cuota: 'calendar-clock', buy: 'shopping-bag', save: 'piggy-bank', take: 'piggy-bank', goal: 'target', budget: 'target', fixed: 'repeat', balance: 'scale', expense: 'tag', income: 'tag' }[x.type] || 'handshake', null, 'neutral'); };
 // Los datos que no se ven en el título, el monto ni los botones, en una línea
-const resto = it => { const x = it.txn, ve = k => !it.pide.includes(k) && valor(it, k), usa = REGISTROS[x.type].campos, tr = x.type === 'transfer'; return [ve('date') && usa.includes('date') ? valor(it, 'date') : '', ['income', 'buy', 'fixed', 'goal'].includes(x.type) || (x.type === 'cuota' && destino(st, x)) || (tr && x.note) ? REGISTROS[x.type].n : '', !['expense', 'income', 'buy', 'fixed', 'goal', 'transfer', 'cuota'].includes(x.type) ? x.note : '',
+const resto = it => { const x = it.txn, ve = k => !it.pide.includes(k) && valor(it, k), usa = REGISTROS[x.type].campos, tr = x.type === 'transfer'; return [ve('date') && usa.includes('date') ? valor(it, 'date') : '', ['income', 'buy', 'fixed', 'goal'].includes(x.type) || (x.type === 'cuota' && destino(st, x)) || (tr && x.note) ? REGISTROS[x.type].n : '', !['expense', 'income', 'buy', 'fixed', 'goal', 'transfer', 'cuota', 'save', 'take'].includes(x.type) ? x.note : '',
   ...usa.filter(k => !['date', 'amount', 'note', 'person', 'split', 'ya'].includes(k) && !(k === 'cat' && (x.type === 'budget' || !x.note)) && !(tr && ['acc', 'to'].includes(k)) && ve(k)).map(k => valor(it, k)), tr ? [ve('acc'), ve('to')].filter(Boolean).join(' → ') : ''].filter(Boolean).join(' · '); };
 
 // Elegir un dato: siempre la misma hoja, desde el botón de lo que falta o desde Editar registro
@@ -1794,21 +1803,28 @@ function splitSheet(it, luego) {
 // Todos los datos de un registro, uno por línea. Se corrige cualquiera, también el tipo
 function editaRegistro(it) {
   const box = h('div', { class: 'form' }), dibuja = () => { const x = it.txn, ver = k => (k === 'toAmount' ? x.toAmount || it.falta.includes(k) : k === 'link' ? x.link : k === 'ya' ? it.posible : k === 'target' ? x.person || x.type === 'cuota' : k === 'cat' && x.type === 'expense' && x.link?.plan ? false : !(k === 'acc' && destino(st, x)?.pl?.withKind === 'card')), opcional = k => ['limit', 'split'].includes(k) || (k === 'note' && !['buy', 'fixed', 'goal'].includes(x.type)) || (k === 'cat' && x.type === 'iowe');
-    box.replaceChildren(...['type', ...REGISTROS[x.type].campos.filter(ver)].map(k => { const no = it.falta.includes(k), v = no ? '' : valor(it, k); return h('div', { class: 'line' }, h('button', { type: 'button', class: 'drop campo' + (v ? '' : ' unset') + (no ? ' falta' : ''), 'aria-label': `${etiqueta(x, k)}: ${v || (no ? falta(it, k) : 'opcional')}`, onclick: () => pideDato(it, k, () => { dibuja(); chat.draw(); }) }, h('small', null, etiqueta(x, k)), h('span', { class: 'dt' }, v || (no ? falta(it, k) : opcional(k) ? 'Opcional' : 'Elegir')), glyph('chevron-right', 2.2))); })); };
+    box.replaceChildren(...['type', ...REGISTROS[x.type].campos.filter(ver)].map(k => { const no = it.falta.includes(k), v = no ? '' : valor(it, k); return h('div', { class: 'line' }, h('button', { type: 'button', class: 'drop campo' + (v ? '' : ' unset') + (no ? ' falta' : ''), 'aria-label': `${etiqueta(x, k)}: ${v || (no ? falta(it, k) : 'opcional')}`, onclick: () => pideDato(it, k, () => { dibuja(); charlas.registrar.draw(); }) }, h('small', null, etiqueta(x, k)), h('span', { class: 'dt' }, v || (no ? falta(it, k) : opcional(k) ? 'Opcional' : 'Elegir')), glyph('chevron-right', 2.2))); })); };
   dibuja(); const ov = sheet('Editar registro', box, { full: true, foot: btn('Listo', () => ov.close(), 'primary block') });
 }
 
-// Propósito: registrar o preguntar escribiendo. Claude lee el mensaje, la app responde siempre y nada se guarda sin tocar Guardar.
-// La caja de texto va arriba y lo más reciente justo debajo: el teclado tapa la mitad de abajo y no se puede medir, así que ahí no va nada que se necesite al escribir.
-VIEWS.claude = () => {
-  const p = period(), log = h('div', { class: 'charla', 'aria-live': 'polite' }), junto = t => t.replace(/(S\/|US\$) /g, '$1\u00a0'); // el símbolo y su monto no se separan en dos líneas
-  const inp = h('textarea', { rows: 2, placeholder: 'Gasté 20 en taxi y Ana me pagó 50', 'aria-label': 'Mensaje para Claude', maxlength: MAX_TEXTO, enterkeyhint: 'send', oninput: e => { chat.text = e.target.value; } }); inp.value = chat.text;
+// Propósito: `registrar`, anotar escribiendo; `preguntar`, saber algo de lo ya registrado. Claude lee el mensaje, la app responde siempre y nada se guarda sin tocar Guardar.
+// Los dos se ven y se comportan igual, en el orden de cualquier chat: lo anterior arriba, lo último abajo y la caja debajo. Ver "Teclado del teléfono".
+VIEWS.claude = ({ modo = 'registrar' }) => {
+  const reg = modo === 'registrar', chat = charlas[modo], p = period(), hilo = h('div', { class: 'hilo' }), log = h('div', { class: 'charla', role: 'log', 'aria-label': 'Conversación' }, hilo), junto = t => t.replace(/(S\/|US\$) /g, '$1\u00a0'); // el símbolo y su monto no se separan en dos líneas
+  const inp = h('textarea', { rows: 2, placeholder: CHAT[modo].ph, 'aria-label': 'Mensaje para Claude', maxlength: MAX_TEXTO, enterkeyhint: 'send', oninput: e => { chat.text = e.target.value; } }); inp.value = chat.text; chat.inp = inp;
   const send = h('button', { type: 'button', class: 'enviar', 'aria-label': 'Enviar', onclick: () => enviar(inp.value) }, glyph('arrow-up-right', 2.4)); inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(inp.value); } });
+  // En el iPhone el teléfono sube la página para mostrar un campo que está abajo. Por eso la caja sube primero y recién ahí se enfoca, dentro del mismo toque
+  let desde = null; inp.addEventListener('touchstart', e => { const t = e.touches?.[0]; desde = t ? [t.clientX, t.clientY] : null; }, { passive: true });
+  inp.addEventListener('touchend', e => { const t = e.changedTouches?.[0]; if (!IOS || document.activeElement === inp || (t && desde && Math.hypot(t.clientX - desde[0], t.clientY - desde[1]) > 10)) return; e.preventDefault(); startTyping(inp); void inp.offsetHeight; inp.focus({ preventScroll: true }); });
+  // La lista se mide desde abajo (column-reverse): al achicarse o crecer, lo último sigue pegado a la caja. Una respuesta más alta que la pantalla se muestra desde su comienzo.
+  let sigue = true; const alFinal = () => { sigue = true; const u = hilo.lastElementChild; log.scrollTop = u && chat.items.length && u.offsetHeight > log.clientHeight - 16 ? log.clientHeight - 10 - u.offsetHeight : 0; };
+  for (const k of ['touchmove', 'wheel', 'keydown']) log.addEventListener(k, () => { sigue = false; }, { passive: true }); if (globalThis.ResizeObserver) { let alto = 0; new ResizeObserver(() => { const a = log.clientHeight; if (sigue && a > alto) alFinal(); alto = a; }).observe(log); } // al achicarse por el teclado no hay que hacer nada: el borde de abajo no se mueve
   const datos = r => h('div', { class: 'ella' }, h('p', null, junto(r.texto)), r.filas.map(([a, b]) => h('div', { class: 'dato' }, h('span', null, junto(a)), h('strong', { class: 'num' }, b)))), dice = (t, extra) => h('div', { class: 'ella' }, h('p', null, t), extra);
   const calcula = (e, list) => { try { for (const k of list) e.partes.push({ r: responder(st, k) }); chat.last = resumenConsulta(st, list.at(-1)); } catch (x) { console.warn(x); e.partes.push({ t: 'No se pudo calcular. Escribe la pregunta de otra forma.', err: 1 }); } };
-  const pregunta = (q, tipo) => { const e = { q, partes: [] }; chat.items.push(e); calcula(e, [{ tipo, p }]); chat.draw(); };
-  const abre = v => (v === 'debts' ? tab('debts') : go(v, {}));
-  const parte = x => (x.r ? datos(x.r) : x.otro ? dice(OTROS[x.otro].texto, OTROS[x.otro].boton ? btn(OTROS[x.otro].boton, () => (OTROS[x.otro].vista ? abre(OTROS[x.otro].vista) : pregunta('¿Qué gastos puedo reducir?', OTROS[x.otro].consulta)), 'small') : null) : h('div', { class: 'ella' + (x.err ? ' err' : '') }, h('p', null, x.t)));
+  const pregunta = (q, tipo) => { const e = { q, partes: [] }; chat.items.push(e); calcula(e, [{ tipo, p }]); chat.draw(true); };
+  // Al pasar al otro chat, el mensaje va escrito en su caja: no hay que repetirlo
+  const abre = (v, e) => { if (!CHAT[v]) return v === 'debts' ? tab('debts') : go(v, {}); const otro = charlas[v]; if (!otro.text && e.partes.length === 1 && e !== chat.en && !e.hecho) otro.text = e.q; go('claude', { modo: v }); };
+  const parte = (x, e) => { if (x.r) return datos(x.r); if (!x.otro) return h('div', { class: 'ella' + (x.err ? ' err' : '') }, h('p', null, x.t)); const o = OTROS[x.otro]; return dice(textoDe(x.otro, modo), o.boton ? btn(o.boton, () => (o.vista ? abre(o.vista, e) : pregunta('¿Qué gastos puedo reducir?', o.consulta)), 'small') : null); };
   // Una fila por registro. Lo que falta, y lo que puso la app, son botones; al elegir, el dato queda en ese mismo botón y nada cambia de lugar
   const fila = it => { const x = it.txn, name = titulo(it), cur = monedaDe(st, x), mas = x.type === 'income' || x.type === 'got' || x.type === 'borrow';
     return h('div', { class: 'rev' }, h('button', { type: 'button', class: 'rev-b', 'aria-label': `Editar: ${name}`, onclick: () => editaRegistro(it) }, dibujo(it), h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, name), h('span', { class: 'tx-s' }, resto(it)), x.split?.people.length && !it.falta.includes('split') && x.amount ? h('span', { class: 'tx-s' }, `Tu parte ${money(x.split.mine)}. Te deben: ${x.split.people.map(y => `${y.person} ${money(y.amount)}`).join(', ')}`) : null),
@@ -1820,26 +1836,28 @@ VIEWS.claude = () => {
     return h('div', { class: 'ella reg' }, h('p', null, !mal ? (l.length === 1 ? 'Revísalo y guárdalo.' : 'Revísalos y guárdalos.') : l.length === 1 ? 'Falta un dato para guardarlo.' : `Faltan datos en ${mal} de ${l.length}.`), h('div', { class: 'revs' }, l.map(fila)), err, btn(l.length === 1 ? 'Guardar registro' : `Guardar ${l.length} registros`, guarda, 'primary block'), btn('Descartar', () => { chat.pend = []; chat.en?.partes.push({ t: 'Registros descartados.' }); chat.en = null; chat.err = ''; chat.draw(); }, 'link block')); };
   const guarda = () => { for (const it of chat.pend) revisar(st, it); const mal = chat.pend.filter(it => !it.ok); chat.err = mal.length ? (mal.length === 1 ? 'Falta completar un registro.' : `Falta completar ${mal.length} registros.`) : ''; if (mal.length) { chat.draw(); const b = log.querySelector('.chip.falta'); try { b?.focus({ preventScroll: true }); b?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {} return; }
     const l = chat.pend, e = chat.en, filas = l.map(it => [titulo(it), valor(it, 'amount')]), x = guardar(st, l); if (!x.ok) { chat.err = `${titulo(x.it)}: no se puede guardar junto con los anteriores. Quítalo o cámbialo.`; return chat.draw(); }
-    e.hecho = { filas, l, x, v: huella() }; chat.pend = []; chat.en = null; save(); chat.draw(); window.scrollTo(0, 0); };
-  const hecho = e => h('div', { class: 'ella' }, h('p', null, e.hecho.filas.length === 1 ? 'Guardado.' : `${e.hecho.filas.length} registros guardados.`), e.hecho.filas.map(([a, b]) => h('div', { class: 'dato' }, h('span', null, a), h('strong', { class: 'num' }, b))), e.hecho.v !== huella() ? null : btn('Deshacer', () => { if (e.hecho.v !== huella()) return chat.draw(); e.hecho.x.deshacer(st); save(); chat.pend = [...e.hecho.l, ...chat.pend]; for (const it of chat.pend) { it.fijo.delete('ya'); revisar(st, it); } e.hecho = null; chat.en = e; chat.draw(); }, 'small'));
-  const turno = e => h('div', { class: 'turno' }, h('p', { class: 'yo' }, e.q), e.busy ? h('div', { class: 'ella' }, h('p', null, 'Leyendo…')) : [e === chat.en && chat.pend.length ? tarjeta() : null, e.hecho ? hecho(e) : null, e.partes.map(parte)]);
-  const ideas = () => { const c = comparePeriod(st, p); return [h('p', { class: 'muted' }, 'Registra gastos, ingresos, transferencias, deudas y sus pagos, cuotas, ahorros, presupuestos, gastos fijos, metas y saldos. Puedes escribir varios a la vez. Se guardan cuando los revisas.'), h('h3', { class: 'sub' }, 'Preguntas'), h('div', { class: 'ideas' }, [['¿En qué categorías gasté más?', 'gastos'], c.before ? ['¿Qué cambió frente al periodo anterior?', 'comparar'] : null, ['¿Qué gastos puedo reducir?', 'reducir'], c.running ? ['¿Cuánto gastaré al cierre del periodo?', 'cierre'] : null].filter(Boolean).map(([q, t]) => h('button', { type: 'button', class: 'btn', onclick: () => pregunta(q, t) }, q)))]; };
-  const borrar = headBtn('trash-2', 'Borrar conversación', async () => { if (chat.pend.length && !await confirmBox('¿Borrar la conversación? Los registros sin guardar se pierden.')) return; Object.assign(chat, { items: [], last: null, pend: [], en: null, err: '' }); chat.draw(); });
-  chat.draw = () => { if (!st || (log._v && !log.isConnected)) return; log._v = 1; log.replaceChildren(...(chat.items.length ? [...chat.items].reverse().map(turno) : ideas())); send.disabled = chat.busy; borrar.classList.toggle('oculto', !chat.items.length || chat.busy); };
+    e.hecho = { filas, l, x, v: huella() }; chat.pend = []; chat.en = null; save(); chat.draw(true); };
+  const hecho = e => h('div', { class: 'ella' }, h('p', null, e.hecho.filas.length === 1 ? 'Guardado.' : `${e.hecho.filas.length} registros guardados.`), e.hecho.filas.map(([a, b]) => h('div', { class: 'dato' }, h('span', null, a), h('strong', { class: 'num' }, b))), e.hecho.v !== huella() ? null : btn('Deshacer', () => { if (e.hecho.v !== huella()) return chat.draw(); e.hecho.x.deshacer(st); save(); chat.pend = [...e.hecho.l, ...chat.pend]; for (const it of chat.pend) { it.fijo.delete('ya'); revisar(st, it); } e.hecho = null; if (chat.en) e.partes.push({ t: SIGUE }); else chat.en = e; chat.draw(true); }, 'small'));
+  const SIGUE = 'Sigue en la última respuesta.', turno = e => h('div', { class: 'turno' }, h('p', { class: 'yo' }, e.q), e.busy ? h('div', { class: 'ella' }, h('p', null, 'Leyendo…')) : [e === chat.en && chat.pend.length ? tarjeta() : null, e.hecho ? hecho(e) : null, e.partes.map(x => parte(x, e))]);
+  const ideas = () => { if (reg) return [h('p', { class: 'muted' }, 'Registra gastos, ingresos, transferencias, deudas y sus pagos, cuotas, ahorros, presupuestos, gastos fijos, metas y saldos. Puedes escribir varios a la vez. Se guardan cuando los revisas.')];
+    const c = comparePeriod(st, p); return [h('div', { class: 'ideas' }, [['¿En qué categorías gasté más?', 'gastos'], c.before ? ['¿Qué cambió frente al periodo anterior?', 'comparar'] : null, ['¿Qué gastos puedo reducir?', 'reducir'], c.running ? ['¿Cuánto gastaré al cierre del periodo?', 'cierre'] : null].filter(Boolean).map(([q, t]) => h('button', { type: 'button', class: 'btn', onclick: () => pregunta(q, t) }, q)))]; };
+  const borrar = headBtn('trash-2', 'Borrar conversación', async () => { if (chat.pend.length && !await confirmBox('¿Borrar la conversación? Los registros sin guardar se pierden.')) return; Object.assign(chat, { items: [], last: null, pend: [], en: null, err: '' }); chat.draw(true); });
+  chat.draw = fin => { if (!st || (log._v && !log.isConnected)) return; log._v = 1; const arriba = log.scrollHeight - log.clientHeight + log.scrollTop; hilo.classList.toggle('vacio', !chat.items.length); hilo.replaceChildren(...(chat.items.length ? chat.items.map(turno) : ideas()));
+    send.disabled = chat.busy; borrar.classList.toggle('oculto', !chat.items.length || chat.busy); if (fin) alFinal(); else log.scrollTop = Math.min(0, arriba - (log.scrollHeight - log.clientHeight)); }; // al corregir un dato, la lista no se mueve
   async function enviar(q) {
     q = q.trim(); if (!q || chat.busy) return; const e = { q, partes: [] }, di = (t, err) => e.partes.push({ t, err }); chat.items.push(e); chat.text = inp.value = ''; if (touch()) inp.blur(); // se cierra el teclado para leer la respuesta
-    if (esOrden(q)) { di('El mensaje contiene instrucciones para la IA. Escribe solo lo que quieres registrar o preguntar.'); return chat.draw(); } chat.busy = e.busy = true; chat.err = ''; chat.draw(); window.scrollTo(0, 0);
+    if (esOrden(q)) { di(`El mensaje contiene instrucciones para la IA. Escribe solo lo que quieres ${modo}.`); return chat.draw(true); } chat.busy = e.busy = true; chat.err = ''; chat.draw(true);
     try {
-      const r = await sample.json(pedido(st, q, p, { antes: chat.last, pendientes: chat.pend }), { modelTier: 'default', effort: 'low', cache: false }); if (!st || !chat.items.includes(e)) return;
-      const m = leerMensaje(st, r, q, p, lastAccount(), chat.n), usados = new Set(); let puestos = 0;
+      const r = await sample.json(pedido(modo, st, q, p, { antes: chat.last, pendientes: chat.pend }), { modelTier: 'default', effort: 'low', cache: false }); if (!st || !chat.items.includes(e)) return;
+      const m = leerMensaje(modo, st, r, q, p, lastAccount(), chat.n), usados = new Set(); let puestos = 0;
       for (const it of m.items) { const y = it.completa && chat.pend.find(z => z.n === it.completa && !usados.has(z)); if (y) { juntar(st, y, it); usados.add(y); } else { if (!it.fijo.has('type')) it.duda.add('type'); it.n = ++chat.n; chat.pend.push(revisar(st, it)); } puestos++; }
-      if (puestos) { if (chat.en && chat.en !== e) chat.en.partes.push({ t: 'Sigue en la respuesta más reciente.' }); chat.en = e; } if (m.consultas.length) calcula(e, m.consultas);
-      for (const k of m.otros) e.partes.push({ otro: k }); m.notas.forEach(t => di(t)); if (!puestos && !e.partes.length) di(NO_ENTENDIDO);
-    } catch (x) { console.warn(x); if (['refused', 'invalid_json', 'empty_completion'].includes(x?.code)) di(NO_ENTENDIDO); else { di(askError(x), 1); if (!chat.text) chat.text = q; } } // si falló la conexión, el mensaje vuelve a la caja
-    finally { chat.busy = e.busy = false; const v = document.querySelector('.compon textarea'); if (v && !v.value && chat.text) v.value = chat.text; chat.draw(); }
+      if (puestos) { if (chat.en && chat.en !== e) chat.en.partes.push({ t: SIGUE }); chat.en = e; } if (m.consultas.length) calcula(e, m.consultas);
+      for (const k of m.otros) e.partes.push({ otro: k }); m.notas.forEach(t => di(t)); if (!puestos && !e.partes.length) di(NO_ENTENDIDO[modo]);
+    } catch (x) { console.warn(x); if (['refused', 'invalid_json', 'empty_completion'].includes(x?.code)) di(NO_ENTENDIDO[modo]); else { di(askError(x), 1); if (!chat.text) chat.text = q; } } // si falló la conexión, el mensaje vuelve a la caja
+    finally { chat.busy = e.busy = false; if (chat.inp && !chat.inp.value) chat.inp.value = chat.text; chat.draw?.(sigue); }
   }
-  for (const it of chat.pend) revisar(st, it); chat.draw();
-  return { title: 'Claude', sec: 'home', solo: true, action: borrar, body: [h('div', { class: 'compon' }, h('div', { class: 'preg-l' }, inp, send)), log] };
+  for (const it of chat.pend) revisar(st, it); chat.draw(true); queueMicrotask(alFinal);
+  return { title: CHAT[modo].titulo, sec: reg ? 'home' : 'reports', solo: true, chat: true, action: borrar, body: [log, h('div', { class: 'compon' }, h('div', { class: 'preg-l' }, inp, send))] };
 };
 // Fuera de Claude: el resumen que la persona copia y pega en la IA que elija. Dentro de Claude no se envía (js/claude.js).
 function financeSummary(p = period()) {
@@ -2008,7 +2026,7 @@ const aboutMoney = () => [h('h2', null, 'Qué cuenta como gasto tuyo'), h('p', n
   h('h2', null, 'Cómo se calculan los intereses'), h('p', null, 'Sirve igual si debes o si te deben. Con el monto prestado, la cuota mensual y el número de cuotas se halla la tasa que los iguala. De ahí salen el costo total, la tasa anual estimada (TCEA) y cuánto de cada cuota es capital y cuánto intereses y cargos. No calcula cuotas variables, períodos de gracia, pagos adelantados ni mora, y no separa los seguros de los intereses.')];
 VIEWS.about = () => CLOUD ? { title: 'Cómo funciona', body: [card(aboutMoney(),
   h('h2', null, 'Tus datos'), h('p', null, 'Viven en la base de datos de esta app, dentro de tu cuenta de Claude, en un espacio privado tuyo. Se guardan solos en cada cambio y los ves igual en el teléfono o en la computadora.'),
-  h('h2', null, 'Claude'), h('p', null, 'Dentro de la app, Claude lee lo que le escribes y lo convierte en registros por revisar o en una consulta; la app calcula la respuesta, une cada pago con su deuda y guarda solo cuando tocas Guardar. Recibe tu mensaje y los nombres de tus categorías y cuentas, no tus saldos, tus deudas ni lo que ya registraste. En el chat de Claude es distinto: ahí puede leer y registrar todo lo que le pidas.'),
+  h('h2', null, 'Claude'), h('p', null, 'Dentro de la app hay dos chats: el de Registrar anota y el de Reportes responde preguntas. Claude lee lo que escribes y lo convierte en registros por revisar o en una consulta; la app calcula la respuesta, une cada pago con su deuda y guarda solo cuando tocas Guardar. Recibe tu mensaje y los nombres de tus categorías y cuentas, no tus saldos, tus deudas ni lo que ya registraste. En el chat de Claude es distinto: ahí puede leer y registrar todo lo que le pidas.'),
   h('h2', null, 'Qué protege el PIN'), h('p', null, 'La entrada a esta app. Quien use tu cuenta de Claude puede pedir tus datos en el chat sin saber el PIN, así que no compartas esa cuenta y actívale la verificación en dos pasos.'),
   h('h2', null, 'Llevártelos a otro lado'), h('p', null, 'En Más → Respaldo bajas todo en JSON y CSV, archivos abiertos que cualquier programa o IA puede leer.'))] } : ({ title: 'Cómo funciona', body: [card(aboutMoney(),
   h('h2', null, 'Tus datos'), h('p', null, 'Viven solo en este teléfono, dentro de esta app, cifrados con tu PIN. No hay cuenta, servidor ni internet de por medio: la app funciona sin conexión.'),
