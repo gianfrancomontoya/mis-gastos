@@ -4,7 +4,7 @@
 //   fijo: lo que la persona dijo o eligió; no se toca.   duda: lo dijo, pero no sirve o no se reconoce; lo elige ella.
 //   Lo demás se deduce de sus datos (la cuenta habitual, la deuda pendiente, el monto de la cuota) y queda a la vista en `pide` para cambiarlo.
 import { uid, norm, today, validIso, monthKey, dayDate, money } from './util.js';
-import { byId, accCur, usdRate, addTxn, removeTxns, payRecurring, asCuota, payCuota, pendingFor, maybePaid, nextCuota, planCuotas, planLabel, planAccount, whoOf, openDebtsOf, debtOpen, debtName, settlePerson, peopleList, rememberPerson, creditInfo, accountBalances, setLimit, firstCuotaDate, planFirst, splitTotal } from './model.js';
+import { byId, accCur, usdRate, addTxn, removeTxns, payRecurring, asCuota, payCuota, pendingFor, maybePaid, nextCuota, planCuotas, planLabel, planAccount, whoOf, openDebtsOf, debtOpen, debtName, settlePerson, payDebt, peopleList, rememberPerson, creditInfo, accountBalances, setLimit, firstCuotaDate, planFirst, splitTotal } from './model.js';
 
 // Todo lo que se puede registrar conversando, con sus datos. `cuenta: 'pen'`: solo cuentas en soles, porque las deudas van en soles.
 export const REGISTROS = {
@@ -12,7 +12,7 @@ export const REGISTROS = {
   income: { n: 'Ingreso', campos: ['amount', 'note', 'cat', 'acc', 'date'] },
   transfer: { n: 'Transferencia', campos: ['amount', 'acc', 'to', 'toAmount', 'note', 'date'] },
   owed: { n: 'Te debe', op: 'Me deben', campos: ['person', 'amount', 'note', 'date'] },
-  iowe: { n: 'Le debes', op: 'Debo', campos: ['person', 'amount', 'note', 'cat', 'date'] },
+  iowe: { n: 'Le debes', op: 'Debo un gasto mío', campos: ['person', 'amount', 'note', 'cat', 'date'] },
   lend: { n: 'Le prestaste', op: 'Presté dinero', cuenta: 'pen', campos: ['person', 'amount', 'acc', 'note', 'date'] },
   borrow: { n: 'Te prestó', op: 'Me prestaron dinero', cuenta: 'pen', campos: ['person', 'amount', 'acc', 'note', 'date'] },
   got: { n: 'Te pagó', op: 'Me pagaron una deuda', cuenta: 'pen', campos: ['person', 'target', 'amount', 'acc', 'date', 'ya'] },
@@ -81,7 +81,7 @@ export function revisar(st, it, ref = today()) {
     if (uno?.accountId) { const lado = x.type === 'save' ? 'to' : 'acc'; x.type = 'transfer'; x.note = ''; x[lado] = uno.accountId; fijo.add(lado); return revisar(st, it, ref); } pon('goal', uno?.id || ''); }
   if (libre('target')) pon('target', elegido(st, x, dijo('amount'))?.id || ''); const d = usa.includes('target') ? destino(st, x) : null;
   if (libre('link')) x.link = x.type === 'expense' && !x.split && (x.note || catOk(st, x)) ? pendingFor(st, x.note || byId(st.categories, x.cat)?.name || '', 'expense', x.date) : null; const en = usa.includes('link') ? enlace(st, x.link) : null; if (!en) x.link = usa.includes('link') ? null : x.link; else pone.push('link');
-  if (libre('cat')) pon('cat', en?.cat || (x.type === 'iowe' ? '' : deAntes(st, x.note, tipoCat(x.type))));
+  if (libre('cat')) pon('cat', en?.cat || deAntes(st, x.note, tipoCat(x.type)));
   if (libre('acc')) { const pref = [d?.pl && planAccount(st, d.pl), en?.acc, it.usual].filter(id => id && id !== x.to && cuentas.some(a => a.id === id)); const otro = REGISTROS[x.type].cuenta === 'pen' ? cuentas.find(a => !a.kind)?.id : ''; pon('acc', x.type === 'balance' ? '' : pref[0] || otro || ''); }
   if (libre('medio')) { const c = cuentasPara(st, x.type, 'medio'); pon('medio', x.person ? 'persona' : c.length === 1 ? c[0].id : ''); }
   if (x.type === 'buy' && x.per && x.cuotas) x.amount = x.per * x.cuotas; else if (libre('amount') && !it.sug.amount) pon('amount', d ? d.open : en ? en.amount : pagoTarjeta(st, x));
@@ -90,7 +90,8 @@ export function revisar(st, it, ref = today()) {
   mal('type'); if (!usa.includes('target') || d || x.amount || duda.has('amount') || it.sug.amount) /* sin la deuda elegida no se pide el monto: sale de ella */ mal('amount', x.type === 'balance' ? !(x.amount >= 0 && x.amount !== null) : !(x.amount > 0)); if (usa.includes('date')) mal('date', !validIso(x.date || ''));
   if (usa.includes('person')) mal('person', !x.person); if (['buy', 'fixed', 'goal'].includes(x.type)) mal('note', !x.note.trim());
   if (usa.includes('target') && (x.person || x.type === 'cuota')) mal('target', !d); if (d && !d.libre && x.amount > d.open && !falta.includes('amount')) falta.push('amount');
-  if (usa.includes('cat') && x.type !== 'iowe' && !(en?.pl && en.pl.categoryId)) mal('cat', !catOk(st, x)); if (usa.includes('acc')) mal('acc', !cuentas.some(a => a.id === x.acc));
+  // debes algo: o fue un gasto tuyo, con su categoría, o la persona dice que no lo es
+  if (usa.includes('cat') && !(en?.pl && en.pl.categoryId) && !(x.type === 'iowe' && dijo('cat') && !x.cat)) mal('cat', !catOk(st, x)); if (usa.includes('acc')) mal('acc', !cuentas.some(a => a.id === x.acc));
   if (x.type === 'transfer') { const to = vivas(st).find(a => a.id === x.to && a.id !== x.acc); mal('to', !to); if (to && x.acc && accCur(st, x.acc) !== accCur(st, to.id)) { mal('toAmount', !(x.toAmount > 0)); if (!x.toAmount && x.amount && usdRate(st)) it.sug.toAmount = Math.round(accCur(st, x.acc) === 'USD' ? x.amount * usdRate(st) : x.amount / usdRate(st)); } else x.toAmount = null; }
   if (x.type === 'buy') { mal('cuotas', !(x.cuotas >= 2 && x.cuotas <= 120)); mal('medio', !(x.medio === 'persona' ? x.person : cuentasPara(st, 'buy', 'medio').some(a => a.id === x.medio))); }
   if (usa.includes('goal')) mal('goal', !metasPropias(st).some(g => g.id === x.goal)); if (x.type === 'budget') mal('month', !(x.month >= monthKey(ref))); if (x.type === 'fixed') mal('day', !(x.day >= 1 && x.day <= 31)); if (x.type === 'goal') mal('limit', !!x.limit && !validIso(x.limit));
@@ -138,7 +139,7 @@ function guardaUno(st, it, atras) {
     case 'got': case 'gave': case 'cuota': { const d = destino(st, x);
       if (d.pl) { if (yaEsta) return unir(t => asCuota(st, d.pl, d.i, t)); payCuota(st, d.pl, d.i, { amount: x.amount, accountId: x.acc, date: x.date }); return; }
       if (!d.d) return settlePerson(st, x.person, d.get ? x.amount : -x.amount, x.acc, x.date);
-      const cat = !d.get && byId(st.categories, d.d.categoryId), t = addTxn(st, limpia({ type: d.get ? 'reimburse' : cat ? 'expense' : 'repay', amount: x.amount, date: x.date, accountId: x.acc, categoryId: cat ? cat.id : undefined, note: debtName(st, d.d), person: d.d.person, source: 'division' })); (d.d.payments ||= []).push({ date: x.date, amount: x.amount, txnId: t.id }); return; }
+      payDebt(st, d.d, { amount: x.amount, accountId: x.acc, date: x.date }); return; }
     case 'buy': { const conQuien = x.medio === 'persona', acc = conQuien ? null : byId(st.accounts, x.medio); st.plans.push({ id: uid(), dir: 'pay', withKind: conQuien ? 'person' : 'card', name: note.slice(0, 60), n: x.cuotas, ...(x.per ? { per: x.per } : splitTotal(x.amount, x.cuotas)), firstDate: planFirst(acc, firstCuotaDate(acc, x.date)), categoryId: x.cat, ...(conQuien ? { person: rememberPerson(st, x.person) } : { accountId: acc.id }), paid: {}, createdAt: new Date().toISOString() }); return; }
     case 'save': case 'take': { const e = { date: x.date, amount: x.type === 'save' ? x.amount : -x.amount }; (byId(st.goals, x.goal).entries ||= []).push(e); atras.push(S => { const l = byId(S.goals, x.goal)?.entries || [], i = l.findLastIndex(y => y.date === e.date && y.amount === e.amount); if (i >= 0) l.splice(i, 1); }); return; }
     case 'budget': { const antes = structuredClone(st.budgets[x.cat]); setLimit(st, x.cat, x.month, x.amount, x.once); atras.push(S => { if (antes === undefined) delete S.budgets[x.cat]; else S.budgets[x.cat] = antes; }); return; }

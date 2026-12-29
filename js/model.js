@@ -436,6 +436,17 @@ export function settlePerson(st, person, cash, accountId, date) {
   else { collect(owed, O); payIOwe(mine, -cash + O); }
   if (made.length > 1) { const g = uid(); for (const t of made) t.group = g; }
 }
+// Pago de una sola deuda. Lo que debías por un gasto tuyo (con categoría) se vuelve gasto al pagarlo; lo demás no es gasto ni ingreso.
+export function payDebt(st, d, { amount, accountId, date }) {
+  const get = d.direction === 'owed_to_me', cat = !get && byId(st.categories, d.categoryId);
+  const t = addTxn(st, { type: get ? 'reimburse' : cat ? 'expense' : 'repay', amount, date, accountId, ...(cat ? { categoryId: cat.id } : {}), note: debtName(st, d), person: d.person, source: 'division' });
+  (d.payments ||= []).push({ date, amount, txnId: t.id }); return t;
+}
+// Lo que falta de la parte de alguien en un gasto dividido pasa a ser gasto tuyo: ese dinero ya salió de tu cuenta y nadie lo devuelve.
+export function forgiveSplit(st, d) {
+  const t = byId(st.txns, d.txnId), o = debtOpen(d); if (!t?.split) return; t.split.mine += o; t.updatedAt = new Date().toISOString();
+  if (d.amount - o > 0) d.amount -= o; else st.debts = st.debts.filter(x => x !== d); if (!st.debts.some(x => x.txnId === t.id)) delete t.split;
+}
 // Une en una sola fila los movimientos de un mismo pago con alguien. Devuelve la lista en el mismo orden: movimientos sueltos, o
 // { group, person, date, accountId, txns, net } (net > 0: entró dinero). Los de antes de la 2.9 no tienen `group`: se reconocen porque
 // se guardaron en el mismo instante, con la misma persona, fecha y cuenta, y al menos uno es la devolución o el pago de una deuda.
