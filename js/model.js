@@ -477,7 +477,7 @@ export function consolidatePerson(st, person, date) {
 // ---------- Tarjetas de crédito ----------
 // Una tarjeta es una cuenta con kind 'credit'. Su saldo negativo es lo que debes.
 // Comprar con ella = gasto en esa cuenta. Pagarla desde el banco = transferencia (no es gasto nuevo).
-function clampDay(mk, day) { return `${mk}-${String(Math.min(day, daysInMonth(mk))).padStart(2, '0')}`; }
+export function clampDay(mk, day) { return `${mk}-${String(Math.min(day, daysInMonth(mk))).padStart(2, '0')}`; }
 // Un ciclo de la tarjeta se identifica por su mes de cierre (AAAA-MM del día de cierre, aunque el cierre real se adelante).
 // Es el único lugar que decide las fechas: la tarjeta, los avisos, Deudas y el calendario de cuotas salen de aquí.
 //   1. acc.dates[mes] = { close?, due? }: la fecha que publicó el banco para ese mes, corregida a mano. Manda sobre lo demás.

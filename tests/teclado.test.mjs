@@ -9,7 +9,7 @@ import { aDocumentos, estadoCompleto } from './datos-prueba.mjs';
 process.setMaxListeners(0); test.after(() => setTimeout(() => process.exit(process.exitCode), 50));
 const { makeLock } = await import(pathToFileURL(path.join(RAIZ, 'js/cloud.js')).href), lock = await makeLock('480913', 'digits');
 const css = fs.readFileSync(path.join(RAIZ, 'css/app.css'), 'utf8');
-const claude = Object.assign(async () => {}, { json: async () => ({ consultas: [{ tipo: 'saldos' }] }) });
+const claude = Object.assign(async () => {}, { json: async (t, o) => (o.tools ? { respuesta: `Tienes ${o.tools.find(x => x.name === 'saldos').execute({}, {}).total_disponible}.` } : {}) });
 async function entra({ dedo = true, agente } = {}) {
   const a = await abrir({ modo: 'claude', claude, agente, db: new DbFalsa(aDocumentos({ ...await estadoCompleto(), lock })) }); a.w.matchMedia = q => ({ matches: dedo && /coarse/.test(q), addEventListener() {} }); globalThis.matchMedia = a.w.matchMedia;
   await a.hasta(() => a.boton('Abrir'), 'PIN'); await a.escribe('PIN', '480913'); await a.toca('Abrir'); await a.hasta(() => a.boton('Más'), 'Inicio'); return a;
