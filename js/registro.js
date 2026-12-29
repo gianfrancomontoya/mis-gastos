@@ -62,8 +62,15 @@ function elegido(st, x, dijoMonto) {
 }
 const pagoTarjeta = (st, x) => { const a = byId(st.accounts, x.to), c = x.type === 'transfer' && a?.kind === 'credit' ? creditInfo(st, a) : null; return c && accCur(st, x.acc) === accCur(st, x.to) ? c.statement || c.owed || null : null; };
 export const enlace = (st, l) => { if (!l) return null; if (l.rec) { const r = byId(st.recurring, l.rec); return r && !(r.done || []).includes(l.month) && { name: r.name, amount: r.amount, cat: r.categoryId, acc: r.accountId, r }; } const pl = byId(st.plans, l.plan), c = pl && planCuotas(st, pl)[l.i]; return c && !c.paid ? { name: pl.name, amount: c.amount, cat: pl.categoryId, acc: planAccount(st, pl), pl, i: c.i } : null; };
+export const categoriaDeAntes = (st, note, type) => deAntes(st, note, tipoCat(type));
 const deAntes = (st, note, type) => { const by = {}, n = norm(note); if (n) for (const t of st.txns) if (t.type === type && t.categoryId && norm(t.note || '') === n) by[t.categoryId] = (by[t.categoryId] || 0) + 1; return Object.keys(by).sort((a, b) => by[b] - by[a]).find(id => st.categories.some(c => c.id === id && !c.archived)) || ''; };
 
+// Lo leído en una imagen (js/imagenes.js) lleva `it.img`: { g: su imagen, con la cuenta de todas sus filas; entra; mon; … }. La cuenta de la imagen va en el lado que corresponde: en una transferencia que entra, es el destino.
+export const ladoDe = it => (it.txn.type === 'transfer' && it.img?.entra ? 'to' : 'acc');
+export function ponCuenta(st, it) {
+  const x = it.txn, k = ladoDe(it), id = it.img.g.acc; if (it.img.suya || !REGISTROS[x.type].campos.includes(k)) return it; const otro = k === 'to' ? 'acc' : 'to';
+  if (id && (k === 'to' ? vivas(st) : cuentasPara(st, x.type)).some(a => a.id === id)) { x[k] = id; it.fijo.add(k); it.duda.delete(k); if (x.type === 'transfer' && x[otro] === id) { x[otro] = ''; it.fijo.delete(otro); } } else { x[k] = ''; it.fijo.delete(k); it.duda.add(k); } return it;
+}
 // Deduce lo que la persona no dijo, calcula lo que falta y avisa de posibles repetidos. Corre al leer, tras cada cambio y justo antes de guardar.
 export function revisar(st, it, ref = today()) {
   const x = it.txn, { fijo, duda } = it, usa = REGISTROS[x.type].campos, pone = [], falta = []; const libre = k => usa.includes(k) && !fijo.has(k) && !duda.has(k), pon = (k, v, ver = true) => { x[k] = v; if (v && ver) pone.push(k); }, mal = (k, no) => { if (duda.has(k) || no) falta.push(k); };
@@ -92,17 +99,19 @@ export function revisar(st, it, ref = today()) {
   // ¿Ese pago ya está anotado con otro nombre? Se une al que existe o se registra otro, pero lo decide la persona
   if (usa.includes('ya')) { const p = d?.pl ? { name: d.pl.name, amount: x.amount, date: x.date, type: d.get ? ['income', 'reimburse'] : 'expense', cur: d.cur } : en ? { name: en.name, amount: x.amount, date: x.date, cur: accCur(st, x.acc) } : null; it.posible = p && x.amount ? maybePaid(st, p, ref) : null; if (!it.posible) { x.ya = ''; fijo.delete('ya'); } else if (!dijo('ya') || (x.ya !== 'no' && x.ya !== it.posible.id)) falta.push('ya'); }
 
+  const otraMoneda = it.img?.mon && x[ladoDe(it)] && REGISTROS[x.type].campos.includes(ladoDe(it)) && accCur(st, x[ladoDe(it)]) !== it.img.mon; if (otraMoneda) falta.push(ladoDe(it)); // un consumo en dólares no se anota como soles
   it.falta = [...new Set(falta)]; it.ok = !it.falta.length; it.pide = [...new Set([...it.pide, ...it.falta, ...pone])].filter(k => k === 'type' || usa.includes(k)).filter(k => k !== 'toAmount' || x.toAmount || it.falta.includes(k)); it.avisos = [];
+  if (otraMoneda) it.avisos.push(`El monto está en ${it.img.mon === 'USD' ? 'dólares' : 'soles'}. Elige una cuenta en esa moneda o corrige el monto.`); if (it.img?.aviso?.[0] === x.type) it.avisos.push(it.img.aviso[1]);
   if (d && !d.libre && x.amount > d.open) it.avisos.push(`El pago supera lo pendiente: ${money(d.open)}.`);
   if (['got', 'gave'].includes(x.type) && x.person && !destinos(st, x).length) it.avisos.push(x.type === 'got' ? `No hay deudas pendientes de ${x.person}.` : `No hay deudas pendientes con ${x.person}.`);
-  if (it.ok && ['expense', 'income', 'transfer'].includes(x.type) && !x.ya.replace('no', '') && st.txns.some(t => t.type === x.type && t.amount === x.amount && t.date === x.date && t.accountId === x.acc)) it.avisos.push('Ya hay uno con el mismo monto, fecha y cuenta.');
+  if (it.ok && !it.img && ['expense', 'income', 'transfer'].includes(x.type) && !x.ya.replace('no', '') && st.txns.some(t => t.type === x.type && t.amount === x.amount && t.date === x.date && t.accountId === x.acc)) it.avisos.push('Ya hay uno con el mismo monto, fecha y cuenta.');
   if (it.ok && (x.type === 'owed' || x.type === 'iowe') && openDebtsOf(st, x.person).some(y => y.amount === x.amount && y.date === x.date && (y.direction === 'owed_to_me') === (x.type === 'owed'))) it.avisos.push('Ya hay una deuda con el mismo monto, fecha y persona.');
   return it;
 }
 // La persona eligió un dato. Lo que dependía de él se vuelve a deducir.
 export function elegir(st, it, k, v) {
-  const x = it.txn; if (k === 'type') { if (v !== x.type) { const sirve = new Set(['amount', 'note', 'date', 'person', ...(cuentasPara(st, v).some(a => a.id === x.acc) ? ['acc'] : [])]); for (const c of Object.keys(FORMA)) if (!sirve.has(c)) x[c] = structuredClone(FORMA[c]); if (!sirve.has('acc')) x.acc = ''; it.fijo = new Set([...it.fijo].filter(c => sirve.has(c))); it.duda = new Set([...it.duda].filter(c => sirve.has(c))); x.type = v; it.pide = ['type']; } }
-  else { x[k] = v; if (k === 'person' && !it.fijo.has('amount')) x.amount = null; if (k === 'person') { it.fijo.delete('target'); it.duda.delete('target'); } if (k === 'medio' && v !== 'persona') x.person = ''; if (k === 'amount') { delete it.sug.amount; x.per = null; } }
+  const x = it.txn; if (k === 'type') { if (v !== x.type) { const sirve = new Set(['amount', 'note', 'date', 'person', ...(cuentasPara(st, v).some(a => a.id === x.acc) ? ['acc'] : [])]); for (const c of Object.keys(FORMA)) if (!sirve.has(c)) x[c] = structuredClone(FORMA[c]); if (!sirve.has('acc')) x.acc = ''; it.fijo = new Set([...it.fijo].filter(c => sirve.has(c))); it.duda = new Set([...it.duda].filter(c => sirve.has(c))); x.type = v; it.pide = ['type']; if (it.img) { delete it.img.suya; ponCuenta(st, it); } } }
+  else { x[k] = v; if (k === 'person' && !it.fijo.has('amount')) x.amount = null; if (k === 'person') { it.fijo.delete('target'); it.duda.delete('target'); } if (k === 'medio' && v !== 'persona') x.person = ''; if (k === 'amount') { delete it.sug.amount; x.per = null; if (it.img) it.img.mon = null; } if (it.img && k === ladoDe(it)) it.img.suya = true; if (it.img && k === 'date') it.img.rel = null; }
   it.duda.delete(k); it.fijo.add(k); return revisar(st, it);
 }
 // Une lo que la persona agregó después ("fue con Yape", "15 soles") a un registro que sigue por revisar: solo cambia lo que dijo ahora.

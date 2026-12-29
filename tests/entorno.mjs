@@ -37,6 +37,7 @@ export async function abrir({ modo, db = null, url = 'http://localhost/', agente
   w.HTMLInputElement.prototype.click = function () {
     if (this.type !== 'file') return clicInput.call(this);
     const a = porElegir; porElegir = null;
+    if (Array.isArray(a)) { Object.defineProperty(this, 'files', { value: a.map(x => new w.File(['x'.repeat(x.size || 10)], x.nombre || 'captura.png', { type: x.tipo || 'image/png' })) }); this.dispatchEvent(new w.Event('change')); return; } // varias imágenes
     Object.defineProperty(this, 'files', { value: a ? [{ name: a.nombre, size: a.datos.length, text: async () => a.datos }] : [] });
     this.dispatchEvent(new w.Event('change'));
   };
