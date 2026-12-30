@@ -20,6 +20,7 @@ export function montoCerca(a, b) { const d = Math.abs(a - b), M = Math.max(a, b)
 // Suma las señales de que dos movimientos son el mismo: monto, día, nombre, categoría y cuenta. Desde 4 se pregunta. Un monto distinto solo cuenta si es del mismo día o del día de al lado
 export function parecido(f, e, v) {
   const m = montoCerca(f.v, Math.abs(v)), dias = Math.abs(daysBetween(e.date, f.date)); if (!m || dias > DIAS_CERCA || (m < 3 && dias > 1)) return 0;
+  if (m < 3 && f.men && !comparten(e.t.note, f.note) && e.t.categoryId !== f.cat) return 0; // ella escribió qué fue y es otra cosa: un monto solo cercano no basta
   return m + (dias === 0 ? 2 : dias === 1 ? 1 : 0.5) + (comparten(e.t.note, `${f.nombre} ${f.note}`) ? 2 : 0) + (f.cat && e.t.categoryId === f.cat ? 1 : 0) + (f.acc && e.por[f.acc] ? 1 : 0);
 }
 

@@ -95,8 +95,10 @@ export function leerImagenes(st, r, { n = 1, dicho = '', usual = '', desde = 0, 
 // ---------- Repetidos ----------
 // Lo que ya movió cada cuenta, un pago por fila: los movimientos de un mismo pago cuentan juntos, como los muestra el banco
 export function efectos(st) {
-  const out = new Map(), suma = (k, t, acc, v) => { const e = out.get(k) || { t, date: t.date, por: {} }; e.por[acc] = (e.por[acc] || 0) + v; out.set(k, e); };
+  const out = new Map(), suma = (k, t, acc, v) => { const e = out.get(k) || { t, date: t.date, por: {}, ids: new Set() }; e.ids.add(t.id); e.por[acc] = (e.por[acc] || 0) + v; out.set(k, e); };
   for (const t of st.txns) { const k = typeof t.group === 'string' ? 'g|' + t.group : t.id; if (t.type === 'transfer') { suma(k, t, t.accountId, -t.amount); suma(k, t, t.toAccountId, t.toAmount ?? t.amount); } else if (TYPES[t.type]) suma(k, t, t.accountId, TYPES[t.type].sign * t.amount); }
+  // Un pago que cerró varias deudas se nombra por lo que movió en total, no por su primera parte
+  for (const e of out.values()) if (e.ids.size > 1) { const v = Object.values(e.por); if (v.length === 1) e.t = { ...e.t, amount: Math.abs(v[0]), note: e.t.person ? `Pago con ${e.t.person}` : e.t.note }; }
   return [...out.values()];
 }
 const mismoNombre = (a, b) => { const A = pal(a), B = pal(b); return !A.length || !B.length || A.every(w => B.includes(w)) || B.every(w => A.includes(w)); };
@@ -121,7 +123,7 @@ export function repetidos(st, todos, propios = null) {
   entreImagenes(items);
   // Una deuda anotada sin movimiento ("Ana me debe 30") y la parte propia de un gasto dividido también cuentan como registradas
   let libres = [...efectos(st).map(e => ({ ...e, mia: e.t.split?.mine || 0 })), ...st.debts.filter(d => !d.txnId && d.amount > 0).map(d => ({ t: { id: `d:${d.id}`, deuda: true, note: `${d.direction === 'owed_to_me' ? `${d.person} te debe` : `Le debes a ${d.person}`}${d.note ? `: ${d.note}` : ''}`, amount: d.amount, date: d.date, accountId: '', categoryId: d.categoryId }, date: d.date, por: {}, mia: d.amount }))];
-  const fila = it => { const x = it.txn, m = it.img, acc = REGISTROS[x.type].campos.includes(ladoDe(it)) && byId(st.accounts, x[ladoDe(it)]) ? x[ladoDe(it)] : ''; return x.amount ? { it, acc, date: x.date, v: x.amount, sig: m.entra === null ? 0 : m.entra ? 1 : -1, cur: acc ? accCur(st, acc) : m.mon || 'PEN', nombre: m.nombre || '', note: x.note || '', cat: x.cat } : null; };
+  const fila = it => { const x = it.txn, m = it.img, acc = REGISTROS[x.type].campos.includes(ladoDe(it)) && byId(st.accounts, x[ladoDe(it)]) ? x[ladoDe(it)] : ''; return x.amount ? { it, acc, date: x.date, v: x.amount, sig: m.entra === null ? 0 : m.entra ? 1 : -1, cur: acc ? accCur(st, acc) : m.mon || 'PEN', nombre: m.nombre || '', note: x.note || '', men: !!m.men, cat: x.cat } : null; };
   const signo = (f, v) => !f.sig || Math.sign(v) === f.sig, toma = e => { libres = libres.filter(y => y !== e); return e; }, cerca = f => (a, b) => Math.abs(daysBetween(a.date, f.date)) - Math.abs(daysBetween(b.date, f.date)) || Number(mismoNombre(b.t.note, f.nombre)) - Number(mismoNombre(a.t.note, f.nombre));
   // Los montos de un registrado que esta fila podría explicar: lo que movió su cuenta o, si es otra o no se sabe, cualquiera en la misma moneda; y su parte, si fue compartido
   const montos = (f, e) => [...Object.entries(e.por).filter(([id, v]) => accCur(st, id) === f.cur && signo(f, v)).map(([, v]) => v), ...(e.mia && f.cur === 'PEN' && f.sig <= 0 ? [e.mia] : [])], fecha = f => !f.it.falta.includes('date');

@@ -160,4 +160,4 @@ export function guardar(st, items) {
   const nuevos = Object.fromEntries(L.map(k => [k, new Set(st[k].filter(y => !antes[k].has(y.id)).map(y => y.id))]));
   return { ok: true, n: items.length, txns: [...nuevos.txns], deshacer(S) { for (const f of [...atras].reverse()) f(S); removeTxns(S, S.txns.filter(t => nuevos.txns.has(t.id))); for (const k of L.slice(1)) if (S[k]?.some(y => nuevos[k].has(y.id))) S[k] = S[k].filter(y => !nuevos[k].has(y.id)); } };
 }
-export const yaTexto = (st, t) => `${t.note || byId(st.categories, t.categoryId)?.name || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })}, ${dayDate(t.date)}${byId(st.accounts, t.accountId) ? `, ${byId(st.accounts, t.accountId).name}` : ''}`;
+export const yaTexto = (st, t, dia = '') => `${t.note || byId(st.categories, t.categoryId)?.name || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })}${t.date === dia ? '' : `, ${dayDate(t.date)}`}${byId(st.accounts, t.accountId) ? `, ${byId(st.accounts, t.accountId).name}` : ''}`;
