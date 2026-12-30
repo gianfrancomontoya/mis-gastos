@@ -67,6 +67,7 @@ En una tarjeta, un saldo negativo es deuda.
 { id, type, date, amount, accountId, categoryId, note, createdAt,
   toAccountId?, toAmount?,      // transferencias (toAmount si cambia de moneda)
   rate?,                        // tipo de cambio usado en cuentas en dólares
+  proceso?: true,                                 // desde la 2.15: se registró cuando el banco aún no lo cobraba. No cambia ningún total; sirve para no registrarlo otra vez cuando aparezca cobrado, con otra fecha o monto
   split?: { mine, people: [{ person, amount }] },  // gasto dividido: mine es lo suyo
   capital?,                     // parte de una cuota que es lo prestado: no es gasto (si él paga) ni ingreso (si le pagan)
   group?,                       // mismo valor en los movimientos de un solo pago con una persona: la app los muestra como una fila

@@ -3,6 +3,7 @@
 // Un registro por revisar: { n, txn, fijo, duda, sug, falta, pide, ok, avisos, usual }
 //   fijo: lo que la persona dijo o eligió; no se toca.   duda: lo dijo, pero no sirve o no se reconoce; lo elige ella.
 //   Lo demás se deduce de sus datos (la cuenta habitual, la deuda pendiente, el monto de la cuota) y queda a la vista en `pide` para cambiarlo.
+import { montoCerca, comparten } from './cuadrar.js';
 import { uid, norm, today, validIso, monthKey, dayDate, money } from './util.js';
 import { byId, accCur, usdRate, addTxn, removeTxns, payRecurring, asCuota, payCuota, pendingFor, maybePaid, nextCuota, planCuotas, planLabel, planAccount, whoOf, openDebtsOf, debtOpen, debtName, settlePerson, payDebt, peopleList, rememberPerson, creditInfo, accountBalances, setLimit, firstCuotaDate, planFirst, splitTotal } from './model.js';
 
@@ -106,6 +107,7 @@ export function revisar(st, it, ref = today()) {
   if (d && !d.libre && x.amount > d.open) it.avisos.push(`El pago supera lo pendiente: ${money(d.open)}.`);
   if (['got', 'gave'].includes(x.type) && x.person && !destinos(st, x).length) it.avisos.push(x.type === 'got' ? `No hay deudas pendientes de ${x.person}.` : `No hay deudas pendientes con ${x.person}.`);
   if (it.ok && !it.img && ['expense', 'income', 'transfer'].includes(x.type) && !x.ya.replace('no', '') && st.txns.some(t => t.type === x.type && t.amount === x.amount && t.date === x.date && t.accountId === x.acc)) it.avisos.push('Ya hay uno con el mismo monto, fecha y cuenta.');
+  else if (it.ok && !it.img && ['expense', 'income'].includes(x.type) && !x.ya.replace('no', '')) { const t = st.txns.find(t => t.type === x.type && t.date === x.date && accCur(st, t.accountId) === accCur(st, x.acc) && (comparten(t.note, x.note) || (x.cat && t.categoryId === x.cat)) && [t.amount, t.split?.mine || 0].some(v => v && montoCerca(v, x.amount) >= 1.5)); if (t) it.avisos.push(`Se parece a uno ya registrado: ${yaTexto(st, t)}.`); }
   if (it.ok && (x.type === 'owed' || x.type === 'iowe') && openDebtsOf(st, x.person).some(y => y.amount === x.amount && y.date === x.date && (y.direction === 'owed_to_me') === (x.type === 'owed'))) it.avisos.push('Ya hay una deuda con el mismo monto, fecha y persona.');
   return it;
 }
@@ -125,7 +127,7 @@ export function juntar(st, it, y) {
 
 // ---------- Guardar ----------
 function guardaUno(st, it, atras) {
-  const x = it.txn, note = x.note.trim(), tasa = accCur(st, x.acc) === 'USD' ? { rate: usdRate(st) } : {}, base = { amount: x.amount, date: x.date, accountId: x.acc, note, source: 'claude' }, limpia = o => { for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === '') delete o[k]; return o; };
+  const x = it.txn, note = x.note.trim(), tasa = accCur(st, x.acc) === 'USD' ? { rate: usdRate(st) } : {}, base = { amount: x.amount, date: x.date, accountId: x.acc, note, source: 'claude', ...(it.img?.proceso ? { proceso: true } : {}) }, limpia = o => { for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === '') delete o[k]; return o; };
   const unir = (f) => { const t = byId(st.txns, x.ya), antes = structuredClone(t); f(t); t.updatedAt = new Date().toISOString(); atras.push(S => { const y = byId(S.txns, antes.id); if (!y) return; for (const pl of S.plans) for (const [i, z] of Object.entries(pl.paid || {})) if (z?.txnId === antes.id) delete pl.paid[i]; for (const r of S.recurring) for (const [m, id] of Object.entries(r.paidWith || {})) if (id === antes.id) { delete r.paidWith[m]; r.done = (r.done || []).filter(q => q !== m); } for (const k of Object.keys(y)) delete y[k]; Object.assign(y, antes); }); };
   const yaEsta = x.ya && x.ya !== 'no';
   switch (x.type) {
@@ -158,4 +160,4 @@ export function guardar(st, items) {
   const nuevos = Object.fromEntries(L.map(k => [k, new Set(st[k].filter(y => !antes[k].has(y.id)).map(y => y.id))]));
   return { ok: true, n: items.length, txns: [...nuevos.txns], deshacer(S) { for (const f of [...atras].reverse()) f(S); removeTxns(S, S.txns.filter(t => nuevos.txns.has(t.id))); for (const k of L.slice(1)) if (S[k]?.some(y => nuevos[k].has(y.id))) S[k] = S[k].filter(y => !nuevos[k].has(y.id)); } };
 }
-export const yaTexto = (st, t) => `${t.note || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })} el ${dayDate(t.date)}`;
+export const yaTexto = (st, t) => `${t.note || byId(st.categories, t.categoryId)?.name || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })}, ${dayDate(t.date)}${byId(st.accounts, t.accountId) ? `, ${byId(st.accounts, t.accountId).name}` : ''}`;
