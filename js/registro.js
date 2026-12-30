@@ -117,8 +117,9 @@ export function elegir(st, it, k, v) {
 }
 // Une lo que la persona agregó después ("fue con Yape", "15 soles") a un registro que sigue por revisar: solo cambia lo que dijo ahora.
 export function juntar(st, it, y) {
+  if (it.img) for (const k of ['date', 'amount', ladoDe(it)]) if (y.fijo.has(k)) { if (k === 'date') it.img.rel = null; else if (k === 'amount') it.img.mon = null; else it.img.suya = true; } // igual que al elegirlo con un toque
   if (y.fijo.has('type') && y.txn.type !== it.txn.type) elegir(st, it, 'type', y.txn.type);
-  for (const k of REGISTROS[it.txn.type].campos) { if (y.fijo.has(k)) { it.txn[k] = y.txn[k]; it.fijo.add(k); it.duda.delete(k); if (k === 'amount') { delete it.sug.amount; it.txn.per = null; } if (k === 'person') { it.fijo.delete('target'); } } else if (y.duda.has(k)) { it.duda.add(k); it.fijo.delete(k); it.txn[k] = FORMA[k]; } else if (y.sug[k]) { it.sug[k] = y.sug[k]; it.fijo.delete(k); it.txn[k] = null; } }
+  for (const k of REGISTROS[it.txn.type].campos) { if (y.fijo.has(k)) { it.txn[k] = structuredClone(y.txn[k]); it.fijo.add(k); it.duda.delete(k); if (k === 'amount') { delete it.sug.amount; it.txn.per = null; } if (k === 'person') { it.fijo.delete('target'); } } else if (y.duda.has(k)) { it.duda.add(k); it.fijo.delete(k); it.txn[k] = FORMA[k]; } else if (y.sug[k]) { it.sug[k] = y.sug[k]; it.fijo.delete(k); it.txn[k] = null; } }
   if (y.txn.per) it.txn.per = y.txn.per; return revisar(st, it);
 }
 
@@ -155,6 +156,6 @@ export function guardar(st, items) {
   for (const it of items) { const y = structuredClone({ ...it, posible: null }); for (const k of REGISTROS[y.txn.type].campos) if (!y.duda.has(k) && k !== 'ya') y.fijo.add(k); revisar(copia, y); if (!y.ok) return { ok: false, it, falta: y.falta }; guardaUno(copia, y, []); }
   const L = ['txns', 'debts', 'plans', 'goals', 'recurring', 'people'], antes = Object.fromEntries(L.map(k => [k, new Set((st[k] ||= []).map(y => y.id))])), atras = []; for (const it of items) guardaUno(st, it, atras);
   const nuevos = Object.fromEntries(L.map(k => [k, new Set(st[k].filter(y => !antes[k].has(y.id)).map(y => y.id))]));
-  return { ok: true, n: items.length, deshacer(S) { for (const f of [...atras].reverse()) f(S); removeTxns(S, S.txns.filter(t => nuevos.txns.has(t.id))); for (const k of L.slice(1)) if (S[k]?.some(y => nuevos[k].has(y.id))) S[k] = S[k].filter(y => !nuevos[k].has(y.id)); } };
+  return { ok: true, n: items.length, txns: [...nuevos.txns], deshacer(S) { for (const f of [...atras].reverse()) f(S); removeTxns(S, S.txns.filter(t => nuevos.txns.has(t.id))); for (const k of L.slice(1)) if (S[k]?.some(y => nuevos[k].has(y.id))) S[k] = S[k].filter(y => !nuevos[k].has(y.id)); } };
 }
 export const yaTexto = (st, t) => `${t.note || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })} el ${dayDate(t.date)}`;

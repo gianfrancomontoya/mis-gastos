@@ -5,6 +5,7 @@
 //   data/users/<uid>/mg                    documento "config": cuentas, categorías, presupuestos, cuotas, metas, personas, ajustes, bloqueo
 //   data/users/<uid>/mg/txns/<AAAA-MM>     movimientos de ese mes: { items: { <id>: movimiento } }
 //   data/users/<uid>/mg/debts/<AAAA>       deudas de ese año:      { items: { <id>: deuda } }
+//   data/users/<uid>/mg/borrador/registrar lo leído en Registrar con Claude y aún sin guardar; no es un dato: se borra al guardar o descartar
 // data/users/<uid>/ es privado: solo lo ve esa persona (y Claude cuando trabaja por ella).
 //
 // Sincronización: aquí escriben a la vez la app abierta, Claude desde el chat y la tarea del tipo de cambio.
@@ -124,6 +125,11 @@ export class Cloud {
     }
     return out;
   }
+
+  // Lo que quedó sin guardar en Registrar con Claude. Va aparte y con sus propios intentos: si falla, nunca detiene ni ensucia el guardado de los datos
+  borradorRef() { return this.db.doc(this.base).collection('borrador').doc('registrar'); }
+  async borrador() { try { const s = await this.borradorRef().get(); return s.exists ? clone(s.data()) : null; } catch (e) { console.warn(e); return null; } }
+  guardaBorrador(v) { this.colaB = (this.colaB || Promise.resolve()).then(() => (v ? this.borradorRef().set(clone(v)) : this.borradorRef().delete())).catch(e => console.warn(e)); return this.colaB; }
 
   attach(st) { this.st = st; }
 
@@ -247,7 +253,7 @@ export class Cloud {
   async wipe() {
     this.unlisten(); clearTimeout(this.timer); await this.chain; clearTimeout(this.timer); this.st = null;
     for (const kind of Object.keys(KINDS)) { const s = await this.coll(kind).get(); for (const d of s.docs) await this.coll(kind).doc(d.id).delete(); this.known[kind].clear(); this.unread[kind] = {}; }
-    await this.cfgRef().delete(); this.baseCfg = {}; this.cfgExists = false; this.pendiente = false;
+    await this.guardaBorrador(null); await this.cfgRef().delete(); this.baseCfg = {}; this.cfgExists = false; this.pendiente = false;
   }
 }
 

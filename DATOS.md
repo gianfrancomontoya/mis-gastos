@@ -170,6 +170,7 @@ Todo va bajo la carpeta privada del dueño, `data/users/<uid>/` (`<uid>` lo da `
 | `data/users/<uid>/mg` | Configuración: `v, settings, accounts, categories, budgets, recurring, dismissedRecurring, plans, goals, people, lock` |
 | `data/users/<uid>/mg/txns/<AAAA-MM>` | `{ items: { <id>: movimiento sin el campo id } }`, un documento por mes según `date` |
 | `data/users/<uid>/mg/debts/<AAAA>` | `{ items: { <id>: deuda sin el campo id } }`, un documento por año según `date` |
+| `data/users/<uid>/mg/borrador/registrar` | Desde la 2.14: lo leído en Registrar con Claude y aún sin guardar (`{ v, dia, imagenes, filas… }`). No son movimientos: no cuenta en ningún total, no va en los respaldos y la app lo borra al guardar o descartar. Quien lea los datos desde el chat debe ignorarlo y no escribir ahí |
 
 Un documento de mes vacío se borra. La app escucha los cambios en vivo: lo que
 Claude escribe aparece en la app abierta.

@@ -158,11 +158,11 @@ export function sinRespaldo(textos, usado, dicho = '') {
   const hay = [...planas(usado).matchAll(CIFRA)].map(m => [m[0].includes('%'), aNumero(m[0])]), libres = new Set((limpio(dicho, MAX_TEXTO).match(/\d[\d,]*(?:\.\d+)?/g) || []).map(aNumero)), out = [];
   for (const [t] of textos.join(' · ').matchAll(CIFRA)) { const p = t.includes('%'), n = aNumero(t), dec = /\.\d/.test(t); if (!(libres.has(n) || hay.some(([q, v]) => p === q && (Math.abs(v - n) < 0.005 || (!dec && Math.abs(v - n) <= 0.5))))) out.push(limpio(t, 20)); } return [...new Set(out)];
 }
-const texto = (x, max) => (typeof x === 'string' ? limpio(x.replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1').replace(/\b(?:https?:|www\.|data:|javascript:)\S*/gi, '').replace(/<[^>]{0,200}>/g, '').replace(/[*_`#]{1,3}(?=\S)|(?<=\S)[*_`#]{1,3}/g, ''), max) : '');
+export const textoPlano = (x, max) => (typeof x === 'string' ? limpio(x.replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1').replace(/\b(?:https?:|www\.|data:|javascript:)\S*/gi, '').replace(/<[^>]{0,200}>/g, '').replace(/[*_`#]{1,3}(?=\S)|(?<=\S)[*_`#]{1,3}/g, ''), max) : '');
 // Devuelve { texto, filas, dudas, aclarar, otros } o null si no hay nada que mostrar. Sin haber consultado los datos, una respuesta no se muestra.
 export function leerRespuesta(r, usado, q) {
   const o = r && typeof r === 'object' && !Array.isArray(r) ? r : {}, valen = otrosDe('preguntar'), otros = [...new Set(Array.isArray(o.otros) ? o.otros.filter(k => valen.includes(k)) : [])].slice(0, 2), consulto = usado.some(u => u.name !== 'calcular');
-  const t = consulto ? texto(o.respuesta, 900) : '', filas = t && Array.isArray(o.filas) ? o.filas.filter(f => Array.isArray(f) && f.length === 2).slice(0, 12).map(([a, b]) => [texto(a, 80), texto(typeof b === 'number' ? String(b) : b, 40)]).filter(([a, b]) => a && b) : [], ac = !t && !otros.length ? texto(o.aclarar, 200) : '', aclarar = /\?$/.test(ac) ? ac : '';
+  const t = consulto ? textoPlano(o.respuesta, 900) : '', filas = t && Array.isArray(o.filas) ? o.filas.filter(f => Array.isArray(f) && f.length === 2).slice(0, 12).map(([a, b]) => [textoPlano(a, 80), textoPlano(typeof b === 'number' ? String(b) : b, 40)]).filter(([a, b]) => a && b) : [], ac = !t && !otros.length ? textoPlano(o.aclarar, 200) : '', aclarar = /\?$/.test(ac) ? ac : '';
   return t || aclarar || otros.length ? { texto: t, filas, aclarar, otros: t ? otros.filter(k => k !== 'saludo' && k !== 'fuera') : otros, dudas: t ? sinRespaldo([t, ...filas.flat()], usado.map(u => u.r), q) : [] } : null;
 }
 // Lo que se consultó, escrito por la app: sirve para comprobar una respuesta y para saber qué datos vio Claude

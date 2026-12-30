@@ -8,7 +8,7 @@ import { byId, accCur, TYPES, daysBetween, openDebtsOf, peopleList } from './mod
 import { limpio, esOrden } from './claude.js';
 import { REGISTROS, nuevoRegistro, revisar, destinos, ladoDe, ponCuenta, categoriaDeAntes, yaTexto } from './registro.js';
 
-export const MAX_IMAGENES = 4, MAX_FILAS = 60, DIAS_CERCA = 4;
+export const MAX_FILAS = 60, DIAS_CERCA = 4; // filas por consulta; cuántas imágenes caben en cada una, en js/conversar.js
 const MAX_MONTO = 100_000_000;
 // De dónde es la captura. La lista es cerrada: con ella la app recuerda qué cuenta elegiste para cada una (settings.imgAcc)
 export const ORIGENES = { yape: 'Yape', plin: 'Plin', bcp: 'BCP', interbank: 'Interbank', bbva: 'BBVA', scotiabank: 'Scotiabank', io: 'IO', falabella: 'Banco Falabella', ripley: 'Banco Ripley', banbif: 'BanBif', pichincha: 'Pichincha', nacion: 'Banco de la Nación', pluxee: 'Pluxee', edenred: 'Edenred', agora: 'Agora' };
@@ -109,14 +109,17 @@ function entreImagenes(items) {
 }
 // Marca lo que ya parece anotado. Mismo día, monto y cuenta: queda aparte y no se guarda, salvo que ella lo pida. Fecha cercana u otra cuenta: lo decide ella.
 // Es uno a uno: un movimiento anotado explica una sola fila. Se puede llamar las veces que haga falta.
-export function repetidos(st, todos) {
+// `propios`: ids de lo que se guardó en esta misma revisión. Con ellos, y con un pago que se repite igual cada pocos días (un pasaje), una fecha cercana no dice nada.
+export function repetidos(st, todos, propios = null) {
   const items = todos.filter(it => it.img); for (const it of items) { const m = it.img; if (!m.leido) m.leido = it.txn.amount; delete m.dup; it.rep = null; it.parecido = null; it.falta = it.falta.filter(k => k !== 'rep'); it.pide = it.pide.filter(k => k !== 'rep'); }
   entreImagenes(items); let libres = efectos(st);
   const fila = it => { const x = it.txn, acc = x[ladoDe(it)], a = byId(st.accounts, acc); return a && x.amount && REGISTROS[x.type].campos.includes(ladoDe(it)) ? { it, acc, date: x.date, v: x.amount, sig: it.img.entra === null ? 0 : it.img.entra ? 1 : -1, cur: accCur(st, acc) } : null; };
   const calza = (f, v) => Math.abs(v) === f.v && (!f.sig || Math.sign(v) === f.sig), toma = (f, e) => { libres = libres.filter(y => y !== e); return e; }, mejor = (f, l) => l.sort((a, b) => Math.abs(daysBetween(a.date, f.date)) - Math.abs(daysBetween(b.date, f.date)) || Number(mismoNombre(b.t.note, f.it.img.nombre)) - Number(mismoNombre(a.t.note, f.it.img.nombre)))[0];
   let filas = items.filter(it => !it.img.dup || it.img.dec === 'igual').map(fila).filter(Boolean);
   filas = filas.filter(f => { const e = mejor(f, libres.filter(e => e.date === f.date && calza(f, e.por[f.acc] || 0))); if (!e) return true; toma(f, e); f.it.rep = { t: e.t, texto: `Ya anotado: ${yaTexto(st, e.t)}` }; return false; });
-  for (const f of filas) { const e = mejor(f, libres.filter(e => (Math.abs(daysBetween(e.date, f.date)) <= DIAS_CERCA && calza(f, e.por[f.acc] || 0)) || (e.date === f.date && Object.entries(e.por).some(([id, v]) => calza(f, v) && accCur(st, id) === f.cur)))); if (e) { toma(f, e); f.it.parecido = e.t; } }
+  const habitual = f => f.it.img.nombre && new Set(st.txns.filter(t => t.amount === f.v && t.note && (t.accountId === f.acc || t.toAccountId === f.acc) && Math.abs(daysBetween(t.date, f.date)) <= 60 && mismoNombre(t.note, f.it.img.nombre)).map(t => t.date)).size >= 3;
+  if (propios) libres = libres.filter(e => !propios.has(e.t.id));
+  for (const f of filas.filter(f => !habitual(f))) { const e = mejor(f, libres.filter(e => (Math.abs(daysBetween(e.date, f.date)) <= DIAS_CERCA && calza(f, e.por[f.acc] || 0)) || (e.date === f.date && Object.entries(e.por).some(([id, v]) => calza(f, v) && accCur(st, id) === f.cur)))); if (e) { toma(f, e); f.it.parecido = e.t; } }
   for (const it of items) { const m = it.img; if (m.dup && !it.rep) it.rep = { texto: `También está en la imagen ${m.dup}` }; if (m.dec === 'igual') it.rep = null; else if (it.parecido && m.dec === 'mismo') it.rep = { t: it.parecido, texto: `Ya anotado: ${yaTexto(st, it.parecido)}` };
     if (it.parecido && !it.rep) { it.pide.push('rep'); if (m.dec !== 'igual') it.falta.push('rep'); } it.ok = !it.falta.length; }
   return todos;
