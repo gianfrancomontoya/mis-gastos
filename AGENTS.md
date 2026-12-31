@@ -4,6 +4,7 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 
 ## Comandos
 - Probar: `cd tests && npm ci --ignore-scripts && npm test`. Todo en verde antes de publicar. GitHub las repite en cada cambio (`.github/workflows/pruebas.yml`), pero no frena la publicación: hay que mirarlas.
+- Antes de ofrecer una versión: `cd tests && npm run control` (unos 3 minutos). Si termina en «NO se puede ofrecer», no se ofrece. Qué revisa y qué frena está al inicio de `tests/control.mjs`.
 - Verla con datos inventados: `python3 -m http.server` y abrir `http://localhost:8000/?demo=1`. Con `&tema=oscuro` o `&tema=claro` se fuerza el tema.
 - Copia para Claude: `python3 tools/build-artifact.py <carpeta vacía>`.
 
@@ -18,6 +19,14 @@ App web personal sin dependencias ni compilación. `README.md` explica qué es, 
 - Al publicar: subir `APP_VERSION` (js/app.js) y `VERSION` (sw.js) juntas; un archivo nuevo se agrega a `FILES` en `sw.js`.
 - Íconos neutros: cada uno es una página (`marea.html`…) que `tools/iconos.py` genera desde `index.html` y `manifest.webmanifest`. Si cambia uno de los dos, correrlo. El nombre que se ve antes del PIN sale de `NOMBRE`, nunca escrito a mano. En la copia para Claude, el ícono de fábrica va como segundo argumento de `build-artifact.py`, y la persona puede cambiarlo en Ajustes (`settings.icon`).
 - La rama `main` se publica sola en GitHub Pages: lo que se sube llega al teléfono de su dueño.
+
+## Que una falla no vuelva
+- Una falla encontrada en uso se corrige por su regla, no por el caso visto. Se escribe en `tests/reglas.test.mjs` lo que nunca puede pasar, se comprueba que falla con el código viejo (`MG_RAIZ=<otra copia>`), se corrige, y se agrega a `tests/danos.mjs` volviéndola a poner a propósito.
+- Las cuentas esperadas se hacen aparte, en `tests/mundo.mjs`: una prueba que usa la misma función que prueba no comprueba nada.
+- Los casos salen de una semilla nueva en cada control. Si algo falla, se repite con `MG_SEMILLA=<número>`. Una regla que casi nunca llega a comprobar algo también falla.
+- Una falla abierta va en `tests/hallazgos.json`, con `frena: true` si pierde o mueve mal el dinero, y su regla lleva `abierta`. Al corregirla se quitan las dos cosas.
+- Si cambia lo que se le pide a Claude o cómo se lee: repetir la lectura con un Claude que no haya visto el código ni `tests/lectura/casos.mjs` (pasos en `tests/lectura/lectura.mjs`). Las imágenes son neutras y dicen que son inventadas: nunca imitar un comprobante real.
+- Si cambian `css/app.css`, `js/app.js` o `index.html`: repetir las pantallas con `tests/pantallas/visor.html` en un navegador real y anotar `tests/pantallas/resultado.json`. No es Safari: el teclado y la barra del iPhone se ven solo en el teléfono.
 
 ## Una pantalla, un propósito
 Su dueño pide la mínima saturación. Antes de agregar algo a una pantalla, comprobar que ayuda a su propósito; si no, va a un toque de distancia (detalle, hoja o bloque cerrado con `fold`).
