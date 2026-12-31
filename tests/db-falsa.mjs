@@ -7,6 +7,7 @@ export function mezcla(a, b) { const r = plano(a) ? { ...a } : {}; for (const [k
 export class DbFalsa {
   constructor(docs = {}) { this.docs = new Map(Object.entries(clon(docs))); this.oyentes = []; this.antes = null; this.mudo = false; this.cache = false; this.ops = []; }
   volcado() { return clon(Object.fromEntries(this.docs)); }
+  registrado() { return JSON.stringify(Object.fromEntries(Object.entries(this.volcado()).filter(([k]) => !k.includes('/borrador/')))); } // sin lo pendiente, que se conserva aparte al poco rato y no es un registro
   snapDoc(p) { const d = this.docs.get(p); return { id: p.split('/').pop(), exists: d !== undefined, data: () => (d === undefined ? undefined : congela(clon(d))), metadata: { hasPendingWrites: false, fromCache: this.cache } }; }
   async op(tipo, p, f) { this.ops.push([tipo, p]); if (this.antes) await this.antes(tipo, p); else await null; const r = f(); return r; }
   doc(p) {
