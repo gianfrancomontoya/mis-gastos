@@ -1,7 +1,7 @@
 // Mundos inventados al azar para comprobar las reglas de la app (reglas.test.mjs), y las cuentas hechas aparte, sin usar el código que se prueba.
 // Todo sale de una semilla: con el mismo número sale siempre el mismo caso, así que una falla se repite con MG_SEMILLA.
 // Nada de aquí es real. No agregar nombres, montos ni textos de una persona.
-import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath, pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict'; import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath, pathToFileURL } from 'node:url';
 export const RAIZ = process.env.MG_RAIZ || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Un archivo que esa versión todavía no tenía devuelve {}: así las mismas reglas corren sobre versiones viejas
 const mod = async f => (fs.existsSync(path.join(RAIZ, 'js', f)) ? import(pathToFileURL(path.join(RAIZ, 'js', f)).href) : {});
@@ -87,3 +87,20 @@ export function saldos(st) { const s = Object.fromEntries(st.accounts.map(a => [
 export const abierto = d => d.amount - (d.payments || []).reduce((s, p) => s + p.amount, 0);
 export function netos(st) { const s = {}; for (const d of st.debts) s[u.norm(d.person)] = (s[u.norm(d.person)] || 0) + (d.direction === 'owed_to_me' ? 1 : -1) * abierto(d); return s; }
 export const foto = st => { const o = l => [...l].map(x => { const { updatedAt, ...y } = x; return y; }).sort((a, b) => String(a.id).localeCompare(String(b.id))); return JSON.parse(JSON.stringify({ t: o(st.txns), d: o(st.debts), p: o(st.plans), g: o(st.goals), r: o(st.recurring), b: st.budgets, a: o(st.accounts), l: o(st.people) })); };
+
+// ---------- Una vida entera ----------
+// Lo que alguien puede hacer en la app, en cualquier orden. Las que saldan algo comprueban en el momento que se movió justo eso
+const igual = (a, b, t) => assert.deepEqual(a, b, t);
+export function acciones(az, st) {
+  const pen = st.accounts.filter(a => a.currency !== 'USD').map(a => a.id), hoy = u.today(), persona = () => az.uno(st.people).name, cat = () => az.uno(st.categories.filter(c => c.type === 'expense')).id;
+  return { gasto: () => m.addTxn(st, { type: 'expense', amount: az.entre(1, 9000), date: u.addDays(hoy, -az.n(70)), accountId: az.uno(pen), categoryId: cat(), note: az.uno(['Pan', 'Taxi', 'Luz']) }), ingreso: () => m.addTxn(st, { type: 'income', amount: az.entre(1, 9000), date: u.addDays(hoy, -az.n(70)), accountId: az.uno(pen), categoryId: catId(st, 'Sueldo', 'income'), note: 'Pago' }),
+    pasa: () => { const [a, b] = az.mezcla(pen); if (b) m.addTxn(st, { type: 'transfer', amount: az.entre(1, 9000), date: hoy, accountId: a, toAccountId: b }); },
+    divide: () => { const a = az.entre(300, 9000), p = Math.floor(a / 3), person = persona(), t = m.addTxn(st, { type: 'expense', amount: a, date: hoy, accountId: az.uno(pen), categoryId: cat(), note: 'Cena', split: { mine: a - p } }); st.debts.push({ id: u.uid(), person, direction: 'owed_to_me', amount: p, date: hoy, note: 'Cena', txnId: t.id, payments: [] }); },
+    debe: () => st.debts.push({ id: u.uid(), person: persona(), direction: 'i_owe', amount: az.entre(1, 5000), date: hoy, note: 'Cine', ...(az.si() ? { categoryId: cat() } : {}), payments: [] }),
+    cuotas: () => { const card = st.accounts.find(a => a.kind === 'credit'), con = az.uno(['card', 'person', 'loan']); if (con === 'card' && !card) return false; const dir = con === 'card' ? 'pay' : az.uno(['pay', 'receive']); st.plans.push({ id: u.uid(), dir, withKind: con, name: 'Compra', n: az.entre(1, 6), per: az.entre(1000, 9000), firstDate: u.addDays(hoy, az.entre(-60, 40)), categoryId: dir === 'receive' ? catId(st, 'Otros ingresos', 'income') : cat(), paid: {}, ...(con === 'card' ? { accountId: card.id } : { person: persona() }), ...(con === 'loan' ? { principal: 900, counts: 'all' } : {}) }); },
+    salda: () => { const p = persona(), l = m.openDebtsOf(st, p); if (!l.length) return false; const net = l.reduce((s, d) => s + (d.direction === 'owed_to_me' ? 1 : -1) * abierto(d), 0), c = az.si() || Math.abs(net) < 2 ? net : Math.trunc(net / 2), a = az.uno(pen), s0 = saldos(st)[a], n0 = netos(st)[u.norm(p)]; m.settlePerson(st, p, c, a, hoy); igual(saldos(st)[a] - s0, c, 'saldar mueve lo que se pagó'); igual(netos(st)[u.norm(p)], n0 - c, 'y baja lo pendiente en eso'); },
+    pagaDeuda: () => { const l = st.debts.filter(d => abierto(d) > 0); if (!l.length || !m.payDebt) return false; const d = az.uno(l), a = az.uno(pen), n = az.entre(1, abierto(d)), s0 = saldos(st)[a]; m.payDebt(st, d, { amount: n, accountId: a, date: hoy }); igual(saldos(st)[a] - s0, d.direction === 'owed_to_me' ? n : -n, 'pagar una deuda'); },
+    pagaCuota: () => { const l = st.plans.filter(p => m.nextCuota ? m.nextCuota(st, p) : m.planCuotas(st, p).some(c => !c.paid)); if (!l.length) return false; const pl = az.uno(l), c = m.planCuotas(st, pl).find(c => !c.paid), a = pl.accountId || az.uno(pen), s0 = saldos(st)[a]; m.payCuota(st, pl, c.i, { amount: c.amount, accountId: a, date: hoy }); igual(saldos(st)[a] - s0, (pl.dir === 'receive' ? 1 : -1) * c.amount, 'pagar una cuota'); assert.ok(m.planCuotas(st, pl)[c.i].paid, 'la cuota queda pagada'); if (m.cuotasDue) assert.ok(!m.cuotasDue(st).some(y => y.pl === pl && y.i === c.i), 'y su aviso desaparece'); },
+    borra: () => { const t = az.uno(st.txns); if (t) m.removeTxns ? m.removeTxns(st, [t]) : 0; } };
+}
+export const lleno = az => { const { st } = mundo(az), a = acciones(az, st); for (let n = 0; n < 25; n++) a[az.uno(Object.keys(a))](); return st; };

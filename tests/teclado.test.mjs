@@ -57,3 +57,4 @@ test('la regla de estilo no depende de medir el teclado y deja libre la mitad de
   for (const [vh, tec, t] of [[844, 336, 59], [667, 260, 20], [744, 336, 0], [567, 260, 0]]) assert.ok(12 + t + alto(vh, t) <= vh - tec, `${vh}: la hoja termina en ${12 + t + alto(vh, t)} y el teclado empieza en ${vh - tec}`);
   assert.match(css, /\.modal\.arriba \{ align-items: flex-start;/);
 });
+test('con el teclado abierto se puede subir hasta el último campo de una página', () => { const v = Number(/body\.escribiendo #app::after \{[^}]*height: (\d+)vh/.exec(css)?.[1]); assert.ok(v >= 50, 'hace falta al menos media pantalla de espacio al final'); });
