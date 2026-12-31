@@ -31,7 +31,8 @@ export const SIN_CUENTA = 'no';
 // Los datos que de verdad lleva un registro: una deuda que no salió de ninguna cuenta no tiene categoría que pedir
 export const camposDe = x => (x.type === 'owed' && (!x.acc || x.acc === SIN_CUENTA) ? REGISTROS.owed.campos.filter(k => k !== 'cat') : REGISTROS[x.type].campos);
 // Lo que muestra una captura movió dinero de una cuenta, así que nunca es solo una deuda: si entró, es un pago o un préstamo que recibió; si salió, lo pagó
-const tipoReal = (it, v) => (!it.img || it.img.entra === null ? v : v === 'owed' && it.img.entra ? 'got' : v === 'iowe' ? (it.img.entra ? 'borrow' : 'gave') : v);
+const NO_MUEVE = ['save', 'take', 'budget', 'fixed', 'goal', 'balance']; // no registran un pago: en una fila que viene de una captura se perdería
+const tipoReal = (it, v) => (it.img && NO_MUEVE.includes(v) ? it.txn.type : !it.img || it.img.entra === null ? v : v === 'owed' && it.img.entra ? 'got' : v === 'iowe' ? (it.img.entra ? 'borrow' : 'gave') : v);
 export const tiposDe = it => Object.keys(REGISTROS).filter(k => tipoReal(it, k) === k);
 export const nuevoRegistro = (n, usual, x = {}) => ({ n, usual, txn: { ...FORMA, ...x }, fijo: new Set(), duda: new Set(), sug: {}, pide: [], falta: [], avisos: [], ok: false });
 
@@ -86,9 +87,15 @@ export function ponCuenta(st, it) {
   if (id && (k === 'to' ? vivas(st) : cuentasPara(st, x.type)).some(a => a.id === id)) { x[k] = id; it.fijo.add(k); it.duda.delete(k); if (x.type === 'transfer' && x[otro] === id) { x[otro] = ''; it.fijo.delete(otro); } } else { x[k] = ''; it.fijo.delete(k); it.duda.add(k); } return it;
 }
 // Deduce lo que la persona no dijo, calcula lo que falta y avisa de posibles repetidos. Corre al leer, tras cada cambio y justo antes de guardar.
+// Una captura de lo que entró muestra lo que llegó, no lo que salió: entre soles y dólares, lo leído es el monto recibido y lo que salió se pregunta
+function cambio(st, it) {
+  const x = it.txn, m = it.img; if (!m?.entra) return; const to = x.type === 'transfer' && vivas(st).find(a => a.id === x.to && a.id !== x.acc); const otra = !!(to && x.acc && accCur(st, x.acc) !== accCur(st, to.id));
+  if (otra && !m.llega && x.amount) { m.llega = x.amount; x.toAmount = x.amount; x.amount = null; it.fijo.delete('amount'); if (usdRate(st)) it.sug.amount = Math.round(accCur(st, to.id) === 'USD' ? x.toAmount * usdRate(st) : x.toAmount / usdRate(st)); }
+  else if (!otra && m.llega) { x.amount = m.llega; it.fijo.add('amount'); delete m.llega; delete it.sug.amount; }
+}
 export function revisar(st, it, ref = today()) {
   const x = it.txn, { fijo, duda } = it, une = x.deuda && porCompletar(st, x), usa = camposDe(x), pone = [], falta = []; const libre = k => usa.includes(k) && !fijo.has(k) && !duda.has(k), pon = (k, v, ver = true) => { x[k] = v; if (v && ver) pone.push(k); }, mal = (k, no) => { if (duda.has(k) || no) falta.push(k); };
-  const cuentas = cuentasPara(st, x.type), dijo = k => fijo.has(k);
+  cambio(st, it); const cuentas = cuentasPara(st, x.type), dijo = k => fijo.has(k);
   if (!une) x.deuda = ''; if (libre('date')) x.date = ref; if (libre('month')) pon('month', monthKey(ref));
   // una meta que es una cuenta avanza con una transferencia
   if ((x.type === 'save' || x.type === 'take') && libre('goal')) { const g = metasPropias(st), por = (st.goals || []).filter(y => coincide(x.note, y.name)), uno = por.length === 1 ? por[0] : g.length === 1 && !por.length && st.goals.length === 1 ? g[0] : null;

@@ -2203,7 +2203,7 @@ function registerSW() {
     reg.addEventListener('updatefound', () => track(reg.installing));
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
   }).catch(() => {});
-  let reloaded = false;
+  let reloaded = !navigator.serviceWorker.controller; // la primera vez nada cambió de versión: no se vuelve a cargar
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
 

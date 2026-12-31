@@ -467,7 +467,7 @@ export function groupTxns(list) {
   const key = t => (!t.person || t.type === 'transfer' ? null : typeof t.group === 'string' ? 'g|' + t.group : t.createdAt && t.source !== 'cuotas' && t.source !== 'fijo' ? ['v', norm(t.person), t.createdAt, t.date, t.accountId].join('|') : null);
   const m = new Map(); for (const t of list) { const k = key(t); if (k) m.has(k) ? m.get(k).push(t) : m.set(k, [t]); }
   const out = [], done = new Set();
-  for (const t of list) { const k = key(t), g = k && m.get(k); if (!g || g.length < 2 || !g.some(x => x.type === 'repay' || x.type === 'reimburse')) { out.push(t); continue; } if (done.has(k)) continue; done.add(k);
+  for (const t of list) { const k = key(t), g = k && m.get(k); if (!g || g.length < 2 || !(typeof t.group === 'string' || g.some(x => x.type === 'repay' || x.type === 'reimburse'))) { out.push(t); continue; } if (done.has(k)) continue; done.add(k);
     out.push({ group: k, person: t.person, date: t.date, accountId: t.accountId, txns: g, net: g.reduce((s, x) => s + TYPES[x.type].sign * x.amount, 0) }); }
   return out;
 }
