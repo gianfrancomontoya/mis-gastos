@@ -4,7 +4,7 @@
 // así que todo queda a la vista, junto a la imagen, y nada se guarda sin tocar Guardar. La imagen no se guarda en ningún lado.
 // Fuentes: OWASP LLM01:2025 (instrucciones escondidas en una imagen), Anthropic, "Vision" (imágenes nítidas, numeradas y con revisión humana), YNAB, "Approving and Matching" (mismo monto y fechas cercanas, uno a uno, y se puede separar).
 import { norm, today, validIso, addDays, parseAmount, money } from './util.js';
-import { byId, accCur, nombreCuenta, TYPES, daysBetween, openDebtsOf, peopleList } from './model.js';
+import { byId, accCur, nombreCuenta, cuentaDudosa, TYPES, daysBetween, openDebtsOf, peopleList } from './model.js';
 import { limpio, esOrden } from './claude.js';
 import { parecido, montoCerca, comparten, DIAS_PROCESO } from './cuadrar.js';
 import { REGISTROS, nuevoRegistro, revisar, destinos, ladoDe, ponCuenta, categoriaDeAntes, yaTexto } from './registro.js';
@@ -61,7 +61,7 @@ export function recuerdaCuenta(st, origen, id) {
 }
 // La cuenta de una imagen: la que dijo en su mensaje, o la que corresponde a ese banco, a lo que muestra (cuenta o tarjeta) y a su moneda. Si queda alguna duda no se supone: la elige ella una vez para todas las imágenes iguales.
 export function cuentaDeImagen(st, { origen, clase, cuenta, producto = '', mon = '' }, dicho, usual) {
-  const l = activas(st), sirve = a => (!producto || claseDe(a) === producto) && (claseDe(a) === 'tarjeta' || !mon || accCur(st, a.id) === mon), dijo = igual(l, cuenta), W = pal(dicho); if (dijo && sirve(dijo) && pal(dijo.name).some(w => w.length > 1 && W.includes(w))) return dijo.id;
+  const l = activas(st), sirve = a => (!producto || claseDe(a) === producto) && (claseDe(a) === 'tarjeta' || !mon || accCur(st, a.id) === mon), dijo = igual(l, cuenta), W = pal(dicho); if (dijo && sirve(dijo) && pal(dijo.name).some(w => w.length > 1 && W.includes(w)) && !cuentaDudosa(l.filter(sirve), dijo, dicho)) return dijo.id;
   if (!origen) return clase === 'boleta' ? usual || '' : '';
   const m = st.settings.imgAcc || {}, de = k => l.find(a => a.id === m[origen + k]), nombre = pal(ORIGENES[origen]).at(-1), suyas = l.filter(a => pal(a.name).includes(nombre));
   if (BILLETERAS.includes(origen)) return (de('') || (suyas.length === 1 ? suyas[0] : null))?.id || '';

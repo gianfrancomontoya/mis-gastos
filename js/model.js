@@ -116,6 +116,13 @@ export const nombreCuenta = a => (!a ? '' : a.kind === 'credit' && !/tarjeta|cr[
 // Yape y Plin pagan desde una cuenta de banco, que puede llamarse de otra forma: [["Yape", esa cuenta]]. Con ellas, "15 con Yape" encuentra la cuenta
 export const billeteras = st => [['yape', 'Yape'], ['plin', 'Plin']].flatMap(([k, n]) => { const a = byId(st.accounts, st.settings.imgAcc?.[k]); return a && !a.archived && !st.accounts.some(x => !x.archived && norm(x.name).split(/[^a-z0-9]+/).includes(k)) ? [[n, a]] : []; });
 export const conBilleteras = (st, l) => [...l, ...billeteras(st).filter(([, a]) => l.includes(a)).map(([name, a]) => ({ ...a, name }))];
+// "con bcp" no dice si es la cuenta o la tarjeta; "con bcp crédito" o "con la tarjeta bcp", sí. Cierto si lo que escribió vale igual para otra de sus cuentas
+const palabrasDe = t => norm(t || '').split(/[^a-z0-9]+/).filter(w => w.length > 1), DE_TIPO = { credit: ['tarjeta', 'credito', 'tc'], '': ['cuenta', 'debito', 'ahorros'] }, SIN_BANCO = new Set(['tarjeta', 'credito', 'tc', 'cuenta', 'debito', 'ahorros', 'de', 'la', 'mi', 'en', 'soles', 'dolares']);
+export function cuentaDudosa(l, a, dicho) {
+  const W = new Set(palabrasDe(dicho)); const usd = ['dolares', 'dolar', 'usd'].some(w => W.has(w));
+  const dice = x => { const suyas = palabrasDe(x.name).filter(w => W.has(w)); return new Set([...suyas, ...(suyas.some(w => !SIN_BANCO.has(w)) ? DE_TIPO[x.kind || ''] || [] : []).filter(w => W.has(w))]); }, mias = dice(a);
+  return mias.size > 0 && l.some(x => x.id !== a.id && (usd || x.currency !== 'USD') && [...mias].every(w => dice(x).has(w)));
+}
 export const tipoCuenta = a => (a?.kind === 'credit' ? 'Tarjeta de crédito' : a?.kind === 'invest' ? 'Inversión' : a?.currency === 'USD' ? 'En dólares' : '');
 export const accCur = (st, id) => byId(st.accounts, id)?.currency || 'PEN';
 export function usdRate(st) { return st.settings.usdRate || 0; }

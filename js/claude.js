@@ -4,7 +4,7 @@
 // Por eso, aunque alguien logre engañar al modelo, lo peor que obtiene es una fila que la persona revisa antes de guardar.
 // Fuentes: OWASP LLM01:2025 (formato cerrado, mínimo privilegio, aprobación humana, contenido externo separado) y Anthropic, "Mitigate jailbreaks and prompt injections".
 import { norm, today, validIso, monthKey, dayDate, addDays, parseAmount } from './util.js';
-import { peopleList, billeteras, conBilleteras } from './model.js';
+import { peopleList, cuentaDudosa, billeteras, conBilleteras } from './model.js';
 import { REGISTROS, nuevoRegistro, revisar, quien, tipoCat, cuentasPara } from './registro.js';
 
 export const MAX_TEXTO = 1500, MAX_MOVS = 20;
@@ -96,7 +96,7 @@ export function leerRegistros(st, r, dicho, usual, { ref = today(), desde = 0, p
     if (!nada(x.fecha)) { const f = typeof x.fecha === 'string' && validIso(x.fecha) ? x.fecha : ''; if (usa.includes('date')) { t.date = f || ref; f && f <= ref && f >= addDays(ref, -730) ? it.fijo.add('date') : no('date'); } else if (type === 'budget') { f && monthKey(f) >= monthKey(ref) && f <= addDays(ref, 800) ? si('month', monthKey(f)) : no('month'); } else if (type === 'goal') { f > ref ? si('limit', f) : no('limit'); } }
     else if (dia && !completa.length && usa.includes('date')) si('date', dia); // sin fecha dicha, es del día que se revisa
     if (!nada(x.categoria) && usa.includes('cat')) { const c = busca(cats(st, tipoCat(type)), texto(x.categoria)); c ? si('cat', c.id) : no('cat'); }
-    const kc = CAMPO_CUENTA[type] || 'acc'; if (!nada(x.cuenta) && usa.includes(kc)) { const c = busca(conBilleteras(st, cuentasPara(st, type, kc)), texto(x.cuenta)); c ? si(kc, c.id) : no(kc); }
+    const kc = CAMPO_CUENTA[type] || 'acc'; if (!nada(x.cuenta) && usa.includes(kc)) { const c = busca(conBilleteras(st, cuentasPara(st, type, kc)), texto(x.cuenta)); c && (completa.length || !cuentaDudosa(cuentasPara(st, type, kc), c, dicho)) ? si(kc, c.id) : no(kc); } // "15 con bcp", con cuenta y tarjeta del BCP: se pregunta cuál
     if (type === 'transfer' && !nada(x.destino)) { const c = busca(conBilleteras(st, cuentas(st)), texto(x.destino)); c && c.id !== t.acc ? si('to', c.id) : no('to'); }
     const who = persona(x.persona); if (usa.includes('person') && !nada(x.persona)) { const q = who ? quien(st, who) : null; if (q?.name && (!q.nuevo || !['got', 'gave'].includes(type))) { si('person', q.name); if (q.parecido) it.pide.push('person'); } else no('person'); } else if (type === 'buy' && who) { t.person = quien(st, who).name || who; si('medio', 'persona'); it.duda.delete('medio'); } else if (type === 'cuota' && who) t.person = quien(st, who).name;
     if (type === 'buy' && !nada(x.cuotas)) { const n = entero(x.cuotas); n && montos.has(n * 100) ? si('cuotas', n) : no('cuotas'); } if (type === 'fixed' && !nada(x.dia)) { const n = entero(x.dia); n <= 31 && montos.has(n * 100) ? si('day', n) : no('day'); } if (type === 'budget') t.once = x.solo_mes === true;
