@@ -1,0 +1,7 @@
+[
+ {"id":"H-01","frena":true,"que":"en un pago leído de una foto se puede elegir ahorro, retiro, presupuesto, gasto fijo, meta o saldo, y el pago no se registra","lectura":"el pago se pierde"},
+ {"id":"H-02","frena":true,"que":"una transferencia que entra entre soles y dólares, leída de una foto, toma lo que llegó como lo que salió"},
+ {"id":"H-03","frena":false,"que":"un pago que cierra solo deudas con categoría sale en varias filas y no en una"},
+ {"id":"H-04","frena":false,"que":"si se paga de más una tarjeta, el saldo a favor no se ve ni cuenta en el patrimonio"},
+ {"id":"H-05","frena":false,"que":"la app independiente se vuelve a cargar sola la primera vez que se abre, y se pierde lo que se estuviera escribiendo"}
+]

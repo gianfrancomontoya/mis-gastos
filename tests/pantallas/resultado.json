@@ -1,0 +1,24 @@
+{
+ "huella": "ed813ddf6c29b6f7",
+ "fecha": "2026-12-31",
+ "como": "A ojo, en la demostración pública (2.17), con datos inventados",
+ "anchos": [
+  500
+ ],
+ "temas": [
+  "claro",
+  "oscuro"
+ ],
+ "pantallas": 8,
+ "cuales": [
+  "Inicio",
+  "Deudas",
+  "Tarjeta",
+  "Registrar gasto",
+  "Registrar deuda",
+  "Reportes",
+  "Más",
+  "Cuentas"
+ ],
+ "mal": []
+}

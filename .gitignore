@@ -4,6 +4,9 @@
 !manifest.webmanifest
 !tests/package.json
 !tests/package-lock.json
+!tests/hallazgos.json
+!tests/lectura/resultado.json
+!tests/pantallas/resultado.json
 mis-gastos-respaldo-*
 node_modules
 .DS_Store

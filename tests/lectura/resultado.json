@@ -1,0 +1,61 @@
+{
+ "huella": "9feb7a1203b03105",
+ "fecha": "2026-12-31",
+ "cuenta": {
+  "filas": [
+   13,
+   13
+  ],
+  "fecha": [
+   36,
+   36
+  ],
+  "monto": [
+   36,
+   36
+  ],
+  "moneda": [
+   36,
+   36
+  ],
+  "sentido": [
+   36,
+   36
+  ],
+  "que": [
+   36,
+   36
+  ],
+  "mensaje": [
+   36,
+   36
+  ],
+  "cuenta": [
+   10,
+   10
+  ],
+  "repetidos entre fotos": [
+   6,
+   6
+  ],
+  "textos": [
+   39,
+   39
+  ],
+  "comparar con lo anotado": [
+   8,
+   8
+  ],
+  "descripción propuesta": [
+   6,
+   6
+  ],
+  "conversación": [
+   10,
+   10
+  ]
+ },
+ "mal": [
+  "el pago se pierde: «el 3 lo separé para mi meta Viaje» deja la fila 3 como «Ahorro en una meta»"
+ ]
+}
