@@ -4,7 +4,7 @@
 // así que todo queda a la vista, junto a la imagen, y nada se guarda sin tocar Guardar. La imagen no se guarda en ningún lado.
 // Fuentes: OWASP LLM01:2025 (instrucciones escondidas en una imagen), Anthropic, "Vision" (imágenes nítidas, numeradas y con revisión humana), YNAB, "Approving and Matching" (mismo monto y fechas cercanas, uno a uno, y se puede separar).
 import { norm, today, validIso, addDays, parseAmount, money } from './util.js';
-import { byId, accCur, TYPES, daysBetween, openDebtsOf, peopleList } from './model.js';
+import { byId, accCur, nombreCuenta, TYPES, daysBetween, openDebtsOf, peopleList } from './model.js';
 import { limpio, esOrden } from './claude.js';
 import { parecido, montoCerca, comparten, DIAS_PROCESO } from './cuadrar.js';
 import { REGISTROS, nuevoRegistro, revisar, destinos, ladoDe, ponCuenta, categoriaDeAntes, yaTexto } from './registro.js';
@@ -13,12 +13,15 @@ export const MAX_FILAS = 60; // filas por consulta; cuántas imágenes caben en 
 const MAX_MONTO = 100_000_000;
 // De dónde es la captura. La lista es cerrada: con ella la app recuerda qué cuenta elegiste para cada una (settings.imgAcc)
 export const ORIGENES = { yape: 'Yape', plin: 'Plin', bcp: 'BCP', interbank: 'Interbank', bbva: 'BBVA', scotiabank: 'Scotiabank', io: 'IO', falabella: 'Banco Falabella', ripley: 'Banco Ripley', banbif: 'BanBif', pichincha: 'Pichincha', nacion: 'Banco de la Nación', pluxee: 'Pluxee', edenred: 'Edenred', agora: 'Agora' };
+// Una billetera no es otra cuenta: paga desde una cuenta de banco (Yape desde una del BCP, por ejemplo). Cuál es, lo dice la persona una vez y queda en settings.imgAcc
+export const BILLETERAS = ['yape', 'plin'], esBilletera = g => BILLETERAS.includes(g?.origen);
 const CLASES = ['lista', 'comprobante', 'boleta', 'otra', 'ilegible'], QUE = ['operacion', 'entre_cuentas', 'pago_tarjeta', 'devolucion', 'en_proceso', 'no_realizada'];
 
 export const reglasImagenes = n => [
-  `IMÁGENES: la persona adjuntó ${n}. Devuelve "imagenes" con una entrada por cada una, en el mismo orden: {"n":1,"clase":"lista","origen":"yape","cuenta":null,"filas":[]}`,
+  `IMÁGENES: la persona adjuntó ${n}. Devuelve "imagenes" con una entrada por cada una, en el mismo orden: {"n":1,"clase":"lista","origen":"yape","producto":null,"cuenta":null,"filas":[]}`,
   '- clase: "lista" si muestra varios movimientos de un banco o una billetera; "comprobante" si es la constancia de una sola operación; "boleta" si es una boleta, una factura o un ticket de compra; "otra" si no muestra dinero que se movió; "ilegible" si no se puede leer.',
   `- origen: la app o el banco que se ve, con una de estas palabras: ${Object.keys(ORIGENES).join(', ')}. Si no es ninguna o no se sabe, null.`,
+  '- producto: un banco puede tener una cuenta y una tarjeta de crédito de la misma persona. "tarjeta" solo si la pantalla muestra una tarjeta de crédito: línea disponible o utilizada, consumos, cuotas, pago mínimo, pago de tarjeta recibido. "cuenta" si muestra una cuenta o una tarjeta de débito: saldo disponible, cuenta de ahorros o sueldo, abonos, transferencias, ITF. Si no se ve con claridad, null: no lo supongas por el banco.',
   '- cuenta: nombre exacto de "cuentas" solo si el mensaje de la persona dice con cuál fue; si no, null.',
   'Cada fila: {"fecha":"2026-12-27","hora":"15:20","monto":"25.50","moneda":"PEN","sentido":"sale","que":"operacion","nombre":"Bodega Rosa","persona":false,"mensaje":null,"categoria":"nombre exacto de la lista","otra_cuenta":null,"cortada":false}',
   '- Una fila por movimiento, en el orden en que se ven, de arriba hacia abajo. Si dos son iguales, van las dos. Los saldos, totales, límites, avisos y publicidad no son movimientos. Una boleta es una sola fila: el total que se pagó.',
@@ -50,12 +53,21 @@ export function fechaLeida(v, ref = today()) {
   const d = SEMANA.indexOf(t); if (d < 0) return null; const hoy = new Date(ref + 'T12:00:00').getDay(); return { date: addDays(ref, -(((hoy - d + 7) % 7) || 7)), segura: false };
 }
 const activas = st => st.accounts.filter(a => !a.archived && a.kind !== 'invest'), igual = (l, v) => { const n = typeof v === 'string' ? norm(limpio(v, 40)) : ''; return n ? l.find(x => norm(limpio(x.name, 40)) === n) || null : null; };
-// La cuenta de una imagen: la que dijo en su mensaje, la que eligió antes para ese banco, o la única que lleva su nombre. Si no, la elige ella una vez para todas las filas.
-export function cuentaDeImagen(st, { origen, clase, cuenta }, dicho, usual) {
-  const l = activas(st), dijo = igual(l, cuenta), W = pal(dicho); if (dijo && pal(dijo.name).some(w => w.length > 1 && W.includes(w))) return dijo.id;
-  const antes = origen && l.find(a => a.id === st.settings.imgAcc?.[origen]); if (antes) return antes.id;
-  const suyas = origen ? l.filter(a => pal(a.name).includes(pal(ORIGENES[origen]).at(-1))) : []; if (suyas.length === 1) return suyas[0].id;
-  return clase === 'boleta' ? usual || '' : '';
+// Qué cuenta eligió la persona para cada banco o billetera. Un mismo banco puede tener tres: la cuenta en soles (`bcp`), la de dólares (`bcp:usd`) y la tarjeta (`bcp:tarjeta`)
+const claseDe = a => (a.kind === 'credit' ? 'tarjeta' : 'cuenta'), claveDe = (st, origen, a) => origen + (BILLETERAS.includes(origen) ? '' : a.kind === 'credit' ? ':tarjeta' : accCur(st, a.id) === 'USD' ? ':usd' : '');
+export function recuerdaCuenta(st, origen, id) {
+  const a = byId(st.accounts, id); if (!origen || !a) return; const m = st.settings.imgAcc ||= {}, k = claveDe(st, origen, a), antes = byId(st.accounts, m[origen]);
+  if (k !== origen && m[origen] === id) delete m[origen]; else if (k === origen && antes && claseDe(antes) === 'tarjeta') m[`${origen}:tarjeta`] ||= antes.id; m[k] = id; // hasta la 2.15 había una sola por banco, y podía ser la tarjeta
+}
+// La cuenta de una imagen: la que dijo en su mensaje, o la que corresponde a ese banco, a lo que muestra (cuenta o tarjeta) y a su moneda. Si queda alguna duda no se supone: la elige ella una vez para todas las imágenes iguales.
+export function cuentaDeImagen(st, { origen, clase, cuenta, producto = '', mon = '' }, dicho, usual) {
+  const l = activas(st), sirve = a => (!producto || claseDe(a) === producto) && (claseDe(a) === 'tarjeta' || !mon || accCur(st, a.id) === mon), dijo = igual(l, cuenta), W = pal(dicho); if (dijo && sirve(dijo) && pal(dijo.name).some(w => w.length > 1 && W.includes(w))) return dijo.id;
+  if (!origen) return clase === 'boleta' ? usual || '' : '';
+  const m = st.settings.imgAcc || {}, de = k => l.find(a => a.id === m[origen + k]), nombre = pal(ORIGENES[origen]).at(-1), suyas = l.filter(a => pal(a.name).includes(nombre));
+  if (BILLETERAS.includes(origen)) return (de('') || (suyas.length === 1 ? suyas[0] : null))?.id || '';
+  const elegidas = [de(''), de(':usd'), de(':tarjeta')].filter(Boolean), todas = [...new Set([...elegidas, ...suyas])], van = todas.filter(sirve);
+  if (!producto && (new Set(todas.map(claseDe)).size > 1 || !elegidas.some(sirve))) return ''; // hay cuenta y tarjeta, o nunca lo dijo: no se adivina
+  const antes = [de(producto === 'tarjeta' ? ':tarjeta' : mon === 'USD' ? ':usd' : ''), de('')].find(a => a && van.includes(a)); return antes ? antes.id : van.length === 1 ? van[0].id : '';
 }
 // Una sola persona guardada, con algo pendiente en ese sentido, cuyo nombre está completo en el que se lee ("Ana Ruiz" en "Ana Ruiz Torres")
 function conDeuda(st, nombre, entra) { const N = pal(nombre), l = peopleList(st, { all: true, entities: true }).filter(p => { const w = pal(p.name); return w.length && w.every(x => N.includes(x)) && openDebtsOf(st, p.name).some(d => (d.direction === 'owed_to_me') === entra); }); return l.length === 1 ? l[0].name : ''; }
@@ -69,6 +81,8 @@ export function leerImagenes(st, r, { n = 1, dicho = '', usual = '', desde = 0, 
   for (let i = 0; i < n; i++) {
     const num = primera + i + 1, x = raw.find(y => obj(y) && Number(y.n) === i + 1) || (raw.length === n ? obj(raw[i]) : null), es = n === 1 && !primera ? 'La imagen' : `La imagen ${num}`, clase = CLASES.includes(x?.clase) ? x.clase : 'ilegible';
     const filas = x && Array.isArray(x.filas) ? x.filas.filter(obj) : [], g = { n: num, i, clase, origen: typeof x?.origen === 'string' && Object.hasOwn(ORIGENES, x.origen) ? x.origen : '', acc: '', total: 0 }; grupos.push(g);
+    const visto = filas.map(f => norm(typeof f.nombre === 'string' ? f.nombre : '')), itf = visto.some(v => /\bitf\b|transacciones financieras/.test(v)), pagoT = filas.some(f => f.que === 'pago_tarjeta' && f.sentido === 'entra'), monedas = new Set(filas.map(f => f.moneda).filter(v => ['PEN', 'USD'].includes(v)));
+    g.producto = esBilletera(g) || !g.origen ? '' : itf && pagoT ? '' : itf ? 'cuenta' : pagoT ? 'tarjeta' : ['cuenta', 'tarjeta'].includes(x?.producto) ? x.producto : ''; g.mon = monedas.size === 1 ? [...monedas][0] : monedas.size ? 'PEN' : ''; // el ITF solo se cobra en una cuenta, y solo una tarjeta recibe su propio pago
     if (clase === 'otra') { notas.push(`${es} no muestra movimientos de dinero.`); continue; } if (clase === 'ilegible') { notas.push(`${es} no se puede leer. Usa una más nítida.`); continue; }
     g.acc = cuentaDeImagen(st, { ...g, cuenta: x.cuenta }, dicho, usual); let no = 0, cortadas = 0;
     for (const f of clase === 'lista' ? filas : filas.slice(0, 1)) {
@@ -103,15 +117,28 @@ export function efectos(st) {
 }
 const mismoNombre = (a, b) => { const A = pal(a), B = pal(b); return !A.length || !B.length || A.every(w => B.includes(w)) || B.every(w => A.includes(w)); };
 const cruce = (A, B, eq) => { for (let k = Math.min(A.length, B.length); k > 0; k--) if (B.slice(0, k).every((b, i) => eq(A[A.length - k + i], b))) return k; return 0; }; // cuántas del final de A son las primeras de B
+// Lo que un banco escribe en un pago hecho con la billetera no siempre trae el nombre: "PAGO YAPE", "TRANSF CEL A CEL"
+const GENERICO = /^(yape\w*|yapeo\w*|plin\w*|pago\w*|envio\w*|enviad\w*|recibid\w*|abono\w*|transf\w*|tran|trx|cel\w*|movil|bm|op\w*|deposito\w*|consumo\w*|a|de|en|por|contacto)$/, BILLETERA = /\b(yape|plin)/;
+// De qué fila es copia cada una, para que al guardar, quitar o descartar una se vaya también la otra, aunque el banco la ponga en otro día
+let originalDe = new WeakMap();
+export const copiasDe = (l, todos) => { const van = new Set(l); for (let n = -1; n !== van.size;) { n = van.size; for (const it of todos) if (it.img?.dup && van.has(originalDe.get(it))) van.add(it); } return [...van].filter(it => !l.includes(it)); };
 // Dos capturas que se superponen: se busca el tramo que comparten. Dos gastos iguales dentro de una misma captura son dos gastos.
 function entreImagenes(items) {
-  const grupos = [...new Set(items.map(it => it.img.g))], de = g => items.filter(it => it.img.g === g && !it.img.dup).sort((a, b) => a.img.orden - b.img.orden), monto = it => it.img.leido, dato = (a, b) => monto(a) && monto(a) === monto(b) && a.txn.date === b.txn.date && a.img.entra === b.img.entra, eq = (a, b) => dato(a, b) && mismoNombre(a.img.nombre, b.img.nombre);
-  grupos.forEach((g, i) => { for (const p of grupos.slice(0, i)) { const A = de(p), B = de(g), usados = new Set(), marca = (b, a) => { b.img.dup = p.n; if (a) usados.add(a); };
-    if (p.origen === g.origen && p.clase === 'lista' && g.clase === 'lista') { for (const b of B) { const a = b.img.hora && A.find(x => !usados.has(x) && x.img.hora === b.img.hora && eq(x, b)); if (a) marca(b, a); }
-      const sinHora = l => l.filter(x => !x.img.hora), a = sinHora(A), b = sinHora(B), k = cruce(a, b, eq), j = cruce(b, a, eq); (k >= j ? b.slice(0, k) : b.slice(b.length - j)).forEach(y => marca(y)); }
-    else if (p.acc === g.acc || p.clase === 'boleta' || g.clase === 'boleta') for (const b of B) { const a = A.find(x => !usados.has(x) && dato(x, b)); if (a) marca(b, a); } } }); // el mismo pago visto en el banco, en la billetera o en su boleta
+  const grupos = [...new Set(items.map(it => it.img.g))], de = g => items.filter(it => it.img.g === g && !it.img.dup).sort((a, b) => a.img.orden - b.img.orden), monto = it => it.img.leido, parte = (a, b) => monto(a) && monto(a) === monto(b) && a.img.entra === b.img.entra, dato = (a, b) => parte(a, b) && a.txn.date === b.txn.date, eq = (a, b) => dato(a, b) && mismoNombre(a.img.nombre, b.img.nombre);
+  const otroProducto = (p, g) => (p.acc && g.acc ? p.acc !== g.acc : !!p.producto && !!g.producto && p.producto !== g.producto);
+  grupos.forEach((g, i) => { for (const p of grupos.slice(0, i)) { const A = de(p), B = de(g), usados = new Set(), marca = (b, a) => { b.img.dup = p.n; originalDe.set(b, a); usados.add(a); };
+    // El pago de la tarjeta sale en la cuenta y entra en la tarjeta: es un solo movimiento
+    for (const b of B.filter(x => x.txn.type === 'transfer')) { const a = A.find(x => !usados.has(x) && x.txn.type === 'transfer' && monto(x) && monto(x) === monto(b) && x.img.entra !== null && b.img.entra !== null && x.img.entra !== b.img.entra && Math.abs(daysBetween(x.txn.date, b.txn.date)) <= 3 && p.acc !== g.acc && [[x, g], [b, p]].every(([y, h]) => { const k = y.img.entra ? 'acc' : 'to'; return !y.txn[k] || !h.acc || y.txn[k] === h.acc; })); if (!a) continue; const [queda, va, h] = a.img.entra ? [b, a, p] : [a, b, g]; va.img.dup = queda.img.g.n; originalDe.set(va, queda); usados.add(a); queda.img.par = h.acc || ''; }
+    const libresB = B.filter(b => !b.img.dup), libresA = () => A.filter(a => !usados.has(a) && !a.img.dup), w = esBilletera(p) !== esBilletera(g) && p.origen && g.origen;
+    if (p.origen === g.origen && p.clase === 'lista' && g.clase === 'lista') { if (otroProducto(p, g)) continue; for (const b of libresB) { const a = b.img.hora && libresA().find(x => x.img.hora === b.img.hora && eq(x, b)); if (a) marca(b, a); }
+      const sinHora = l => l.filter(x => !x.img.hora && !x.img.dup), a = sinHora(libresA()), b = sinHora(libresB), k = cruce(a, b, eq), j = cruce(b, a, eq); if (k >= j) b.slice(0, k).forEach((y, i) => marca(y, a[a.length - k + i])); else b.slice(b.length - j).forEach((y, i) => marca(y, a[i])); }
+    // Un yapeo se ve en la billetera y en su cuenta de banco, con otro nombre, otra hora y a veces un día después. Queda el de la billetera, que trae lo que la persona escribió
+    else if (w) { const misma = !!p.acc && p.acc === g.acc, bill = esBilletera(p) ? p : g, [V, C] = esBilletera(p) ? [A, B] : [B, A], tomadas = new Set(), nombra = c => BILLETERA.test(norm(c.img.nombre)), vago = c => pal(c.img.nombre).every(x => GENERICO.test(x)), une = (c, v) => { c.img.dup = bill.n; originalDe.set(c, v); tomadas.add(v); }, busca = (c, ok) => V.find(v => !tomadas.has(v) && !v.img.dup && ok(v, c)), junto = (v, c) => parte(v, c) && Math.abs(daysBetween(v.txn.date, c.txn.date)) <= 1, nom = (v, c) => !!pal(v.img.nombre).length && !!pal(c.img.nombre).length && (mismoNombre(v.img.nombre, c.img.nombre) || comparten(v.img.nombre, c.img.nombre));
+      for (const ok of [(v, c) => dato(v, c) && nom(v, c) && (misma || nombra(c)), (v, c) => dato(v, c) && vago(c) && (misma || nombra(c)), (v, c) => junto(v, c) && nom(v, c) && (misma || nombra(c)), (v, c) => junto(v, c) && nombra(c)]) for (const c of C) if (!c.img.dup) { const v = busca(c, ok); if (v) une(c, v); }
+      if (misma) for (const c of C) if (!c.img.dup) { const v = busca(c, dato); if (v) { tomadas.add(v); c.parecido = { id: `imagen:${bill.n}`, imagen: bill.n, note: v.txn.note, amount: v.txn.amount, date: v.txn.date, accountId: bill.acc }; } } } // mismo monto y día, pero el banco nombra otra cosa: lo decide ella
+    else if ((p.acc && p.acc === g.acc) || p.clase === 'boleta' || g.clase === 'boleta') for (const b of libresB) { const a = libresA().find(x => dato(x, b)); if (a) marca(b, a); } } }); // el mismo pago visto en el banco o en su boleta
   // En proceso en una captura y ya cobrado en otra: queda el cobrado, que trae el monto y la fecha finales
-  const ya = new Set(); for (const p of items.filter(it => it.img.proceso && !it.img.dup && monto(it))) { const c = items.find(it => !ya.has(it) && !it.img.proceso && !it.img.dup && monto(it) && it.img.entra === p.img.entra && montoCerca(monto(it), monto(p)) >= 2.5 && mismoNombre(it.img.nombre, p.img.nombre) && enVentana(p.txn.date, it.txn.date)); if (c) { ya.add(c); p.img.dup = c.img.g.n; p.img.cobrado = true; } }
+  const ya = new Set(); for (const p of items.filter(it => it.img.proceso && !it.img.dup && monto(it))) { const c = items.find(it => !ya.has(it) && !it.img.proceso && !it.img.dup && monto(it) && it.img.entra === p.img.entra && montoCerca(monto(it), monto(p)) >= 2.5 && mismoNombre(it.img.nombre, p.img.nombre) && enVentana(p.txn.date, it.txn.date)); if (c) { ya.add(c); p.img.dup = c.img.g.n; originalDe.set(p, c); p.img.cobrado = true; } }
 }
 // Marca lo que ya está registrado. Mismo día, monto y cuenta, o el mismo pago que se registró cuando estaba en proceso: queda aparte y a la vista, y no se guarda salvo que ella lo pida.
 // Todo lo demás que se parezca (monto redondeado, otra cuenta, fecha cercana, una deuda sin movimiento, o lo que encontró Claude en js/cuadrar.js) lo decide ella: nunca se descarta solo.
@@ -119,8 +146,9 @@ function entreImagenes(items) {
 // `propios`: ids de lo que se guardó en esta misma revisión. Con ellos, y con un pago que se repite igual cada pocos días (un pasaje), una fecha cercana no dice nada.
 const enVentana = (antes, despues) => { const d = daysBetween(antes, despues); return d >= -1 && d <= DIAS_PROCESO; };
 export function repetidos(st, todos, propios = null) {
-  const items = todos.filter(it => it.img); for (const it of items) { const m = it.img; if (!m.leido) m.leido = it.txn.amount; delete m.dup; delete m.cobrado; it.rep = null; it.parecido = null; it.falta = it.falta.filter(k => k !== 'rep' && k !== 'pro'); }
-  entreImagenes(items);
+  const items = todos.filter(it => it.img); for (const it of items) { const m = it.img; if (!m.leido) m.leido = it.txn.amount; delete m.dup; delete m.cobrado; delete m.par; it.rep = null; it.parecido = null; it.falta = it.falta.filter(k => k !== 'rep' && k !== 'pro'); }
+  entreImagenes(items); // el pago de una tarjeta visto en sus dos capturas ya dice de dónde salió y a dónde llegó
+  for (const it of items) if (it.img.par && !it.txn.to && it.img.par !== it.txn.acc) { it.txn.to = it.img.par; it.fijo.add('to'); it.duda.delete('to'); revisar(st, it); }
   // Una deuda anotada sin movimiento ("Ana me debe 30") y la parte propia de un gasto dividido también cuentan como registradas
   let libres = [...efectos(st).map(e => ({ ...e, mia: e.t.split?.mine || 0 })), ...st.debts.filter(d => !d.txnId && d.amount > 0).map(d => ({ t: { id: `d:${d.id}`, deuda: true, note: `${d.direction === 'owed_to_me' ? `${d.person} te debe` : `Le debes a ${d.person}`}${d.note ? `: ${d.note}` : ''}`, amount: d.amount, date: d.date, accountId: '', categoryId: d.categoryId }, date: d.date, por: {}, mia: d.amount }))];
   const fila = it => { const x = it.txn, m = it.img, acc = REGISTROS[x.type].campos.includes(ladoDe(it)) && byId(st.accounts, x[ladoDe(it)]) ? x[ladoDe(it)] : ''; return x.amount ? { it, acc, date: x.date, v: x.amount, sig: m.entra === null ? 0 : m.entra ? 1 : -1, cur: acc ? accCur(st, acc) : m.mon || 'PEN', nombre: m.nombre || '', note: x.note || '', men: !!m.men, cat: x.cat } : null; };
@@ -131,12 +159,12 @@ export function repetidos(st, todos, propios = null) {
   filas = filas.filter(f => { if (!f.acc) return true; const e = libres.filter(e => e.date === f.date && signo(f, e.por[f.acc] || 0) && Math.abs(e.por[f.acc] || 0) === f.v).sort(cerca(f))[0]; if (!e) return true; toma(e); f.it.rep = { t: e.t, texto: `Ya registrado: ${yaTexto(st, e.t)}` }; return false; });
   filas = filas.filter(f => { const e = libres.filter(e => e.t.proceso === true && enVentana(e.date, f.date) && montos(f, e).some(v => montoCerca(f.v, Math.abs(v)) >= 1.5) && (!f.acc || e.por[f.acc])).sort((a, b) => Math.min(...montos(f, a).map(v => Math.abs(Math.abs(v) - f.v))) - Math.min(...montos(f, b).map(v => Math.abs(Math.abs(v) - f.v))) || cerca(f)(a, b))[0]; if (!e) return true; toma(e);
     if (montos(f, e).some(v => Math.abs(v) === f.v) && comparten(e.t.note, `${f.nombre} ${f.note}`)) f.it.rep = { t: e.t, texto: `Ya registrado cuando estaba en proceso: ${yaTexto(st, e.t)}` }; else f.it.parecido = e.t; return false; });
-  if (propios) libres = libres.filter(e => !propios.has(e.t.id));
-  filas = filas.filter(f => { const e = f.it.img.igual && libres.find(e => (e.t.id === f.it.img.igual || (e.t.group && e.t.group === byId(st.txns, f.it.img.igual)?.group))); if (!e) return true; toma(e); f.it.parecido = e.t; return false; }); // lo que Claude reconoció
+  const vale = (f, e) => !propios?.has(e.t.id) || f.it.img.g.n > (propios.hasta ?? Infinity); // una imagen que llegó después sí se compara con lo que se acaba de guardar
+  filas = filas.filter(f => { const e = f.it.img.igual && libres.find(e => vale(f, e) && (e.t.id === f.it.img.igual || (e.t.group && e.t.group === byId(st.txns, f.it.img.igual)?.group))); if (!e) return true; toma(e); f.it.parecido = e.t; return false; }); // lo que Claude reconoció
   const habitual = f => f.nombre && new Set(st.txns.filter(t => t.amount === f.v && t.note && (!f.acc || t.accountId === f.acc || t.toAccountId === f.acc) && Math.abs(daysBetween(t.date, f.date)) <= 60 && (mismoNombre(t.note, f.nombre) || mismoNombre(t.note, f.note))).map(t => t.date)).size >= 3;
-  const pares = []; for (const f of filas) { if (!fecha(f)) continue; const solo = habitual(f); for (const e of libres) { if (solo && e.date !== f.date) continue; const p = Math.max(0, ...montos(f, e).map(v => parecido(f, e, v))); if (p >= 4) pares.push([p, f, e]); } }
+  const pares = []; for (const f of filas) { if (!fecha(f)) continue; const solo = habitual(f); for (const e of libres) { if (!vale(f, e) || (solo && e.date !== f.date)) continue; const p = Math.max(0, ...montos(f, e).map(v => parecido(f, e, v))); if (p >= 4) pares.push([p, f, e]); } }
   for (const [, f, e] of pares.sort((a, b) => b[0] - a[0] || Math.abs(daysBetween(a[2].date, a[1].date)) - Math.abs(daysBetween(b[2].date, b[1].date)))) if (!f.it.parecido && libres.includes(e)) { toma(e); f.it.parecido = e.t; }
-  for (const it of items) { const m = it.img; if (m.dup && !it.rep) it.rep = { texto: m.cobrado ? `Ya cobrado en la imagen ${m.dup}` : `También está en la imagen ${m.dup}` }; if (m.dec === 'igual') it.rep = null; else if (it.parecido && m.dec === 'mismo') it.rep = { t: it.parecido, dicho: true, texto: `Ya registrado: ${yaTexto(st, it.parecido)}` };
+  for (const it of items) { const m = it.img; if (m.dup && !it.rep) it.rep = { texto: m.cobrado ? `Ya cobrado en la imagen ${m.dup}` : `También está en la imagen ${m.dup}` }; if (m.dec === 'igual') it.rep = null; else if (it.parecido && m.dec === 'mismo') it.rep = it.parecido.imagen ? { dicho: true, texto: `También está en la imagen ${it.parecido.imagen}` } : { t: it.parecido, dicho: true, texto: `Ya registrado: ${yaTexto(st, it.parecido)}` };
     if (!it.rep && m.proceso && m.pro === 'no') it.rep = { dicho: true, texto: 'En proceso: no se registra' };
     if (!it.rep) { if (it.parecido && m.dec !== 'igual') it.falta.push('rep'); else if (m.proceso && !m.pro) it.falta.push('pro'); } it.ok = !it.falta.length; }
   return todos;

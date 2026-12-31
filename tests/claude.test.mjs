@@ -6,7 +6,7 @@ const { loQueVe } = await mod('conversar.js'), ve = (st, l, x = {}) => loQueVe(s
 const mes = m.periodOf('month'), plano = r => JSON.stringify(r);
 
 test('al registrar, hacia Claude sale solo el mensaje y los nombres de categorías y cuentas', async () => {
-  const st = await estadoCompleto(); st.lock = { hash: 'HASHSECRETO', salt: 'SALSECRETA' }; const t = c.pedido(st, 'gasté 20'), d = JSON.parse(t.split('\n').at(-1)); assert.equal(Object.keys(d).join(), 'hoy,dia,categorias_de_gasto,categorias_de_ingreso,cuentas,por_guardar,mensaje'); assert.doesNotMatch(t, /CONSULTAS|en_pantalla/, 'en Registrar no hay nada para analizar');
+  const st = await estadoCompleto(); st.lock = { hash: 'HASHSECRETO', salt: 'SALSECRETA' }; const t = c.pedido(st, 'gasté 20'), d = JSON.parse(t.split('\n').at(-1)); assert.equal(Object.keys(d).join(), 'hoy,dia,categorias_de_gasto,categorias_de_ingreso,cuentas,tarjetas_de_credito,por_guardar,mensaje'); assert.doesNotMatch(t, /CONSULTAS|en_pantalla/, 'en Registrar no hay nada para analizar');
   for (const x of st.txns) if ((x.note || '').length > 6 && !t.split('\n').slice(0, -1).join().includes(x.note) && !st.categories.some(k => k.name.includes(x.note))) assert.ok(!t.includes(x.note), x.note); for (const x of [...st.people, ...st.plans, ...st.goals, ...st.recurring]) assert.ok(!JSON.stringify(d).includes(`"${x.name}"`), x.name); assert.doesNotMatch(t, /SECRET|S\/ ?\d|\+1202|\d{4,}\.\d\d/); assert.match(t, /"Restaurante"/); assert.ok(t.length < 7000, String(t.length));
 });
 test('Registrar descarta lo que es del otro chat, aunque el modelo lo devuelva', async () => {

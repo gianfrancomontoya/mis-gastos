@@ -3,19 +3,19 @@ import * as db from './db.js';
 import { createVault, unlockVault, changePin, encryptJson, decryptJson, makeBackup, openBackup, newCode, plainCode, wrapWithCode } from './crypto.js';
 import { TYPES, PALETTE, newState, upgrade, byId, accountBalances, monthTotals, totals, PERIODS, periodOf, shiftPeriod, inPeriod, comparePeriod, periodBars, daysBetween, payRecurring, unpayTxn, maybePaid, isLoan, loanRate, loanPer, loanTable, loanCost, loanCapital, yearly, whoOf, planLeft, parties, debtSides, groupTxns, removeTxns, asCuota, cuotasByMonth, budgetStatus, limitIn, setLimit, nextLimit, firstLimit, joinLimits, debtOpen, peopleList, peopleBalances, phoneOf, rememberPerson, renamePerson, forgetPerson, debtName, places, isRide, planAccount,
   recurringDue, detectRecurring, addTxn, sortTxns, countedAmount, guessIcon, debtMessage, settlePerson, consolidatePerson, payDebt, forgiveSplit, openDebtsOf, creditInfo, creditAlerts,
-  planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, toPEN, balToPEN, usdRate, investInfo, setCardDebt, setCardDates, cardCycle, lastCycle, cardShifts, planFirst, planTotal, cuotaDate, problemIn, looksLikeNumber } from './model.js';
+  planCuotas, planRemaining, planPaidCount, planLabel, cuotasDue, payCuota, nextCuota, splitTotal, firstCuotaDate, cuotaOf, pendingFor, goalInfo, accCur, nombreCuenta, tipoCuenta, toPEN, balToPEN, usdRate, investInfo, setCardDebt, setCardDates, cardCycle, lastCycle, cardShifts, planFirst, planTotal, cuotaDate, problemIn, looksLikeNumber } from './model.js';
 import { parseMonefy, planImport, includeMaybe, applyImport, parsePaste, applyPaste, exportCsv, exportJson, readExport, parseSplitwise } from './io.js';
 import { MAX_TEXTO, OTROS, NO_ENTENDIDO, textoDe, esOrden, pedido, leerMensaje, alReves } from './claude.js';
 import { turnos, herramientas, leerRespuesta, consultado } from './consultar.js';
 import { REGISTROS, revisar, elegir, juntar, guardar, destinos, destino, enlace, cuentasPara, metasPropias, monedaDe, tipoCat, ladoDe, ponCuenta, yaTexto } from './registro.js';
-import { ORIGENES, reglasImagenes, leerImagenes, repetidos, tomadaEl } from './imagenes.js';
-import { SIN_FECHA, POR_ENVIO, enLotes, porLotes, diaDe, nombreDia, porDia, diaActual, hora12, preguntaDia, porDecidir, decide, confirma, loQueVe, REGLAS_CONVERSAR, leerConversacion, aBorrador, deBorrador } from './conversar.js';
+import { ORIGENES, esBilletera, recuerdaCuenta, copiasDe, reglasImagenes, leerImagenes, repetidos, tomadaEl } from './imagenes.js';
+import { SIN_FECHA, POR_ENVIO, enumera, enLotes, porLotes, diaDe, nombreDia, porDia, diaActual, hora12, preguntaDia, porDecidir, decide, confirma, loQueVe, REGLAS_CONVERSAR, leerConversacion, aBorrador, deBorrador } from './conversar.js';
 import { pedidoCuadre, leerCuadre, enGrupos } from './cuadrar.js';
 import { evolution } from './charts.js';
 import { GLYPHS } from './glyphs.js';
 import { canon, connect as cloudConnect, makeLock, checkLock } from './cloud.js';
 
-const APP_VERSION = '2.15.0';
+const APP_VERSION = '2.16.0';
 const root = document.getElementById('app');
 // Con qué ícono y nombre se abrió la app: los trae la página (index.html o una de tools/iconos.py), así se conocen antes del PIN
 const ICONOS = [['', 'Mis Gastos'], ['marea', 'Marea'], ['cumbre', 'Cumbre'], ['maceta', 'Maceta'], ['cometa', 'Cometa'], ['faro', 'Faro']];
@@ -248,7 +248,9 @@ const curOf = id => accCur(st, id);
 const m$ = (cents, id) => money(cents, { cur: curOf(id) });
 const planCur = pl => pl.withKind === 'card' ? curOf(pl.accountId) : 'PEN';
 const catOf = t => byId(st.categories, t.categoryId);
-const accName = id => byId(st.accounts, id)?.name || '—';
+const accName = id => nombreCuenta(byId(st.accounts, id)) || '—';
+// Una cuenta para elegir: las tarjetas van después de las cuentas y dicen qué son, porque un banco puede tener las dos con el mismo nombre
+const porTipo = l => [...l].sort((a, b) => Number(a.kind === 'credit') - Number(b.kind === 'credit')), opcionCuenta = (a, sub) => ({ label: a.name, sub: sub || tipoCuenta(a) || null, ic: tile(accGlyph(a), a.color, 'ci') });
 async function downloadFile(name, text, mime) {
   if (CLOUD) {
     const dl = await globalThis.claude.use('downloads');
@@ -713,7 +715,7 @@ VIEWS.search = (p) => {
   const q = h('input', { type: 'search', class: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', value: f.q, enterkeyhint: 'search', autocomplete: 'off', oninput: e => { f.q = e.target.value; again(); } });
   q.addEventListener('keydown', e => { if (e.key === 'Enter') q.blur(); });
   if (fresh) ui.txLimit = 150; draw();
-  const fields = [['type', 'Tipo', 'Todos los tipos', Object.entries(TYPES).map(([k, v]) => [k, v.label])], ['cat', 'Categoría', 'Todas las categorías', catOptions(f.cat)], ['acc', 'Cuenta', 'Todas las cuentas', st.accounts.filter(a => a.kind !== 'invest').map(a => [a.id, a.name])]];
+  const fields = [['type', 'Tipo', 'Todos los tipos', Object.entries(TYPES).map(([k, v]) => [k, v.label])], ['cat', 'Categoría', 'Todas las categorías', catOptions(f.cat)], ['acc', 'Cuenta', 'Todas las cuentas', st.accounts.filter(a => a.kind !== 'invest').map(a => [a.id, nombreCuenta(a)])]];
   const on = filterText(f, fields), clean = () => { Object.assign(f, { period: null, type: '', cat: '', acc: '' }); ui.txLimit = 150; render(); };
   return { title: 'Buscar', body: [q, h('div', { class: 'nav uno' }, h('button', { type: 'button', class: 'nav-l', 'aria-label': `Filtros: ${f.period ? periodLabel(f.period) : 'Cualquier fecha'}. ${on || 'Sin filtros'}. Cambiar`, onclick: () => periodSheet(f.period, x => { f.period = x; ui.txLimit = 150; render(); }, 'Cualquier fecha', { f, fields }) },
       h('span', { class: 'nav-t' }, h('span', { class: 'l1' }, f.period ? periodLabel(f.period) : 'Cualquier fecha'), h('small', null, on || 'Todos los tipos, categorías y cuentas')), glyph('sliders-horizontal', 2.2)),
@@ -747,7 +749,7 @@ function dateSheet(date, onPick) {
     ...near.map((d, n) => ({ label: dayLabel(d), sub: ['Hoy', 'Ayer'][n], on: date === d, pick: () => onPick(d) })), // aquí la palabra ayuda a elegir, junto a la fecha
     { label: other ? dayLabel(date) : 'Otra fecha', on: other, extra: h('input', { type: 'date', class: 'date-in', value: date, 'aria-label': 'Otra fecha', onclick: e => { try { e.target.showPicker?.(); } catch {} }, onchange: e => { if (validIso(e.target.value)) { ov.close(); onPick(e.target.value); } } }) }]);
 }
-const accSheet = (label, list, id, onPick, mas = []) => pickSheet(label, [...list.map(x => ({ label: x.name, sub: label === 'Hacia' && x.kind === 'credit' && creditInfo(st, x).owed ? `Debes ${m$(creditInfo(st, x).owed, x.id)}` : null, ic: tile(accGlyph(x), x.color, 'ci'), on: x.id === id, pick: () => onPick(x.id) })), ...mas]);
+const accSheet = (label, list, id, onPick, mas = []) => pickSheet(label, [...porTipo(list).map(x => ({ ...opcionCuenta(x, label === 'Hacia' && x.kind === 'credit' && creditInfo(st, x).owed ? `Debes ${m$(creditInfo(st, x).owed, x.id)}` : ''), on: x.id === id, pick: () => onPick(x.id) })), ...mas]);
 // Hoja inferior genérica: título y botones fijos, y solo el contenido se desplaza. Cierra con la X, tocando afuera o con Escape.
 // `top`: lo que queda fijo bajo el título; `foot`: lo que queda fijo abajo; `full`: alto constante, para que filtrar no la mueva.
 // `write`: se escribirá en ella aunque al abrir aún no haya un campo. Con un campo a la vista se detecta sola.
@@ -826,7 +828,7 @@ VIEWS.edit = (p) => {
   const dateEl = drop('Fecha', catEl ? null : tile('calendar-check', null, 'sm neutral'), dayLabel(F.date), () => dateSheet(F.date, setDate));
   const accList = moneyAccs().concat(F.accountId && byId(st.accounts, F.accountId)?.archived ? [byId(st.accounts, F.accountId)] : []);
   const otro = fresh0 && !F.split.length && !F.link ? [{ label: 'Lo pagó otra persona', ic: tile('handshake', null, 'neutral ci'), pick: () => aDeuda({ why: 'gasto', catId: F.categoryId }) }] : [];
-  const accDrop = (label, id, list, set, lead) => { const a = byId(st.accounts, id); return drop(label, a ? tile(accGlyph(a), a.color, 'sm') : tile('wallet', null, 'sm neutral'), a?.name || 'Elige una cuenta',
+  const accDrop = (label, id, list, set, lead) => { const a = byId(st.accounts, id); return drop(label, a ? tile(accGlyph(a), a.color, 'sm') : tile('wallet', null, 'sm neutral'), nombreCuenta(a) || 'Elige una cuenta',
     () => accSheet(label, list, id, x => { set(x); rerender(); }, F.type === 'expense' && label === 'Cuenta' ? otro : []), { unset: !a, lead }); };
   const accNew = () => accDrop(isTr ? 'Desde' : 'Cuenta', F.accountId, accList, id => { F.accountId = id; F._accTouched = true; if (F.toAccountId === id) F.toAccountId = ''; }, isTr ? 'Desde' : getting ? 'Entra a' : null);
   let accEl = accNew(); const sym = h('span', null, curSym(fromCur));
@@ -1011,7 +1013,7 @@ VIEWS.reports = () => {
   // Las barras solo se corren cuando el periodo elegido queda fuera
   let end = ui.barEnd?.kind === p.kind ? ui.barEnd : periodOf(p.kind === 'custom' ? 'month' : p.kind); if (p.from > end.from) end = p; if (p.from < shiftPeriod(end, -5).from) end = shiftPeriod(p, 5); ui.barEnd = end;
   const own2 = p.kind === 'week' || p.kind === 'month', bars = periodBars(p, end).map(x => ({ p: x, exp: totals(st, x, f).exp })); const unit = { day: 'día', week: 'semana', month: 'mes', year: 'año' }[bars[0].p.kind];
-  const fields = [['cat', 'Categoría', 'Todas las categorías', catOptions(f.cat).filter(([id]) => byId(st.categories, id).type === 'expense')], ['acc', 'Cuenta', 'Todas las cuentas', st.accounts.filter(a => a.kind !== 'invest').map(a => [a.id, a.name])]], on = filterText(f, fields);
+  const fields = [['cat', 'Categoría', 'Todas las categorías', catOptions(f.cat).filter(([id]) => byId(st.categories, id).type === 'expense')], ['acc', 'Cuenta', 'Todas las cuentas', st.accounts.filter(a => a.kind !== 'invest').map(a => [a.id, nombreCuenta(a)])]], on = filterText(f, fields);
   // Una frase con una sola diferencia. Porcentajes, promedios y balance están en "Ver detalle".
   const to = periodLabel({ kind: 'custom', from: c.prev.from, to: c.cut }), prev = c.running ? to : p.kind === 'month' ? `en ${periodWord(c.prev)}` : p.kind === 'year' ? `en ${periodWord(c.prev)}` : periodWord(c.prev);
   const gap = Math.round(Math.abs(c.diff) / 100), than = prev.startsWith('en ') ? prev : `del ${prev}`; // comparar no necesita céntimos
@@ -1087,7 +1089,8 @@ VIEWS.rate = () => ({ title: 'Tipo de cambio', body: [rateCard()] });
 VIEWS.accounts = () => {
   const bal = accountBalances(st);
   const row = a => { const ii = a.kind === 'invest' ? investInfo(a) : null;
-    return h('button', { type: 'button', class: 'menu-i', onclick: () => go(ii ? 'invest' : 'account', { id: a.id }) }, tile(accGlyph(a), a.color), mt(a.name, ii && ii.invested ? `${ii.gain >= 0 ? 'Ganancia' : 'Pérdida'}: ${Math.abs(ii.pct * 100).toFixed(1)}%` : null), h('span', { class: 'num amt' + (!ii && bal[a.id] < 0 ? ' neg' : '') }, m$(ii ? ii.value : bal[a.id], a.id)), chev()); };
+    return h('button', { type: 'button', class: 'menu-i', onclick: () => go(ii ? 'invest' : 'account', { id: a.id }) }, tile(accGlyph(a), a.color), mt(a.name, a.kind === 'credit' ? (debe(a) ? 'Debes' : 'Sin deuda') : ii && ii.invested ? `${ii.gain >= 0 ? 'Ganancia' : 'Pérdida'}: ${Math.abs(ii.pct * 100).toFixed(1)}%` : null), h('span', { class: 'num amt' + (!ii && bal[a.id] < 0 ? ' neg' : '') }, m$(ii ? ii.value : a.kind === 'credit' ? debe(a) : bal[a.id], a.id)), chev()); };
+  const debe = a => { const c = creditInfo(st, a); return c.owed + c.inCuotas; }; // lo mismo que dice Deudas
   const by = k => st.accounts.filter(a => !a.archived && (a.kind || 'normal') === k); const sum = k => by(k).reduce((t, a) => t + balToPEN(st, a, bal[a.id]), 0);
   const cash = sum('normal'), inv = sum('invest'), { owe, owed } = debtSides(st), net = money(cash + inv - owe);
   const how = () => { const line = (l, v, cls = '') => h('div', { class: 'cardline' + cls }, h('span', null, l), h('strong', { class: 'num' }, v)), to = t => () => { ov.close(); ui.debtTab = t; tab('debts'); };
@@ -1096,7 +1099,7 @@ VIEWS.accounts = () => {
   const group = (k, name) => (by(k).length ? [sec(name), h('div', { class: 'menu' }, by(k).map(row))] : null);
   return { title: 'Cuentas', body: [
     panel('Patrimonio', net, { onclick: how }),
-    addBtn('Nueva cuenta', () => go('accountEdit', {})), group('normal', 'Cuentas'), group('invest', 'Inversiones'),
+    addBtn('Nueva cuenta', () => go('accountEdit', {})), group('normal', 'Cuentas'), group('credit', 'Tarjetas de crédito'), group('invest', 'Inversiones'),
     st.accounts.some(a => a.currency === 'USD') && !usdRate(st) ? rateCard() : null,
     old.length ? h('p', { class: 'muted small center' }, 'Archivadas: ' + old.map(a => a.name).join(', ')) : null] };
 };
@@ -1154,7 +1157,7 @@ VIEWS.accountEdit = (p) => {
   const bal = accountBalances(st); const cur = a ? bal[a.id] : 0;
   const ci = a && a.kind === 'credit' ? creditInfo(st, a) : null;
   const keep = (k, el) => { el.addEventListener('input', () => { p['_' + k] = el.value; }); if (p['_' + k] !== undefined) el.value = p['_' + k]; return el; };
-  const name = keep('name', h('input', { type: 'text', value: a?.name ?? '', maxlength: 40, placeholder: credit ? 'Ej: Visa BCP' : invest ? 'Ej: Acciones, Fondo mutuo' : 'Ej: BCP, Yape, Efectivo' }));
+  const name = keep('name', h('input', { type: 'text', value: a?.name ?? '', maxlength: 40, placeholder: credit ? 'Ej: Visa BCP' : invest ? 'Ej: Acciones, Fondo mutuo' : 'Ej: BCP, Efectivo' }));
   const real = keep('real', h('input', { inputmode: 'decimal', value: a && !credit ? centsToInput(cur) : '0.00' }));
   const billed = keep('billed', h('input', { inputmode: 'decimal', value: ci ? centsToInput(ci.due ? ci.statement : ci.owed) : '', placeholder: '0.00' }));
   const cycle = keep('cycle', h('input', { inputmode: 'decimal', value: ci && ci.due ? centsToInput(ci.cycle) : '', placeholder: '0.00' }));
@@ -1169,7 +1172,7 @@ VIEWS.accountEdit = (p) => {
   if (credit) { drawShift(); name.addEventListener('input', drawShift); }
   return { title: a ? a.name : credit ? 'Nueva tarjeta' : invest ? 'Nueva inversión' : 'Nueva cuenta', body: [
     a ? null : seg([['normal', 'Cuenta'], ['credit', 'Tarjeta'], ['invest', 'Inversión']], 'kind'),
-    field('Nombre', name, a ? null : 'Solo un nombre: nunca pongas números de tarjeta o de cuenta.'),
+    field('Nombre', name, a ? null : `Solo un nombre: nunca pongas números de tarjeta o de cuenta.${credit || invest ? '' : ' Yape y Plin pagan desde tu cuenta de banco: usa esa misma cuenta.'}`),
     used ? h('p', { class: 'muted small' }, `Moneda: ${F.cur === 'USD' ? 'dólares (US$)' : 'soles (S/)'}`) : field('Moneda', seg([['PEN', 'Soles S/'], ['USD', 'Dólares US$']], 'cur')),
     F.cur === 'USD' && !usdRate(st) ? rateCard() : null,
     credit ? [
@@ -1423,7 +1426,7 @@ VIEWS.debtNew = (p) => {
   const who = caja('Con quién', card1 ? tile('credit-card', card1.color) : F.who ? whoTile(F.who, isEnt(F.who)) : tile('users', null, 'neutral'), card1?.name || F.who || 'Elige a la persona o entidad', () => whoSheet(!get, F, () => { if (F.card) F.many = true; render(); }), !F.who && !card1);
   const forma = () => { const x = leeForma(F, many2), ok = x.per > 0 && x.i !== null, n = many2 && !F.int && x.N > 1 ? plural(x.N, 'cuota', 'cuotas') : ''; return caja('Forma de pago', tile('calendar-clock', null, 'neutral'), !plan ? 'Un solo pago, sin intereses' : ok ? (many2 ? `${plural(x.N, 'cuota', 'cuotas')} de ${money(x.per, { cur: card1 ? curOf(card1.id) : 'PEN' })}` : `Un solo pago de ${money(x.per)}`) : n || 'Número de cuotas', () => formaSheet(F, { card1, get, dinero, pl }, render), plan && !ok && !n); };
   let formaEl = forma(); const amt = inp('amt', { inputmode: 'decimal', placeholder: '0.00', 'aria-label': 'Monto', oninput: e => { F.amt = e.target.value; const n = forma(); formaEl.replaceWith(n); formaEl = n; } });
-  const into = select([['', 'Ninguna'], ...penAccs().map(a => [a.id, a.name])], F.acc, v => { F.acc = v; render(); }), fija = tx?.split; // la parte de alguien en un gasto dividido se cambia en ese gasto
+  const into = select([['', 'Ninguna'], ...penAccs().map(a => [a.id, nombreCuenta(a)])], F.acc, v => { F.acc = v; render(); }), fija = tx?.split; // la parte de alguien en un gasto dividido se cambia en ese gasto
   const keep = more => () => { const name = F.note.replace(/\s+/g, ' ').trim(), x = leeForma(F, many2), k = pl ? 0 : parseInt(F.before || '0', 10), say = t => { err.textContent = t; };
     if (!card1 && !F.who) return say('Elige a la persona o entidad.'); if (!(x.T > 0)) return say('Escribe el monto.'); if (d && x.T < pagado) return say(`Ya hay ${money(pagado)} en pagos: el monto no puede ser menor.`); if (!dinero && !F.catId) return say('Elige una categoría.'); if (plan && !name) return say('Escribe una descripción.');
     const mal = plan && revisaForma(F, x, many2, k); if (mal) return say(mal); if (plan && F.int && !F.catId) return say('Elige la categoría de los intereses en Forma de pago.');
@@ -1647,7 +1650,7 @@ VIEWS.recurringEdit = (p) => {
   return { title: r ? 'Editar gasto fijo' : 'Nuevo gasto fijo', body: [
     field('Nombre', name), field('Monto aproximado', amt, 'Al confirmarlo cada mes puedes cambiar el monto real.'), field('Día del mes', day),
     field('Categoría', select([['', 'Elige'], ...activeCats('expense').map(c => [c.id, c.name])], cat, v => { cat = v; })),
-    field('Cuenta', select(moneyAccs().map(a => [a.id, a.name]), acc, v => { acc = v; })),
+    field('Cuenta', select(moneyAccs().map(a => [a.id, nombreCuenta(a)]), acc, v => { acc = v; })),
     r ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: paused, onchange: e => { paused = e.target.checked; } }), ' Pausado (no sugerir)') : null, err,
     btn('Guardar', () => {
       const a = parseAmount(amt.value), d = parseInt(day.value, 10);
@@ -1770,7 +1773,7 @@ function aiInstructions() {
   return ['Eres el asistente de mi app de gastos. Cuando te cuente lo que gasté o recibí, conviértelo en movimientos con este formato exacto y dame solo las líneas, en un bloque de código:',
     ...FORMAT_HELP, 'Montos con punto decimal y sin símbolo. Pagar una tarjeta de crédito es una transferencia hacia la tarjeta, no un gasto.',
     `Categorías de gasto (usa solo estas): ${activeCats('expense').map(c => c.name).join(', ')}.`, `Categorías de ingreso: ${activeCats('income').map(c => c.name).join(', ')}.`,
-    `Cuentas: ${moneyAccs().map(a => a.name).join(', ')}.`, 'Si falta el monto, la cuenta o la categoría, pregúntame antes de inventarlo.'].join('\n');
+    `Cuentas: ${moneyAccs().map(nombreCuenta).join(', ')}.`, 'Si falta el monto, la cuenta o la categoría, pregúntame antes de inventarlo.'].join('\n');
 }
 // ================= Claude dentro de la app (solo en tu cuenta de Claude) =================
 // Dos chats, cada uno con un solo propósito: el de Registrar anota y el de Reportes responde. Si aquí no se puede usar, no aparece nada.
@@ -1799,7 +1802,7 @@ const falta = (it, k) => { const x = it.txn, s = k === 'amount' || k === 'toAmou
 function valor(it, k) {
   const x = it.txn, $ = (v, c) => money(v, { cur: c }); switch (k) {
     case 'type': return REGISTROS[x.type].op || REGISTROS[x.type].n; case 'amount': return x.amount || (x.type === 'balance' && x.amount === 0) ? $(x.amount, monedaIt(it)) : ''; case 'toAmount': return x.toAmount ? $(x.toAmount, curOf(x.to)) : '';
-    case 'date': return validIso(x.date) ? dayDate(x.date) : ''; case 'limit': return x.limit ? dayDate(x.limit) : ''; case 'cat': return byId(st.categories, x.cat)?.name || (x.type === 'iowe' && it.fijo.has('cat') && !x.cat ? 'No es un gasto mío' : ''); case 'acc': case 'to': return byId(st.accounts, x[k])?.name || ''; case 'medio': return x.medio === 'persona' ? x.person : byId(st.accounts, x.medio)?.name || '';
+    case 'date': return validIso(x.date) ? dayDate(x.date) : ''; case 'limit': return x.limit ? dayDate(x.limit) : ''; case 'cat': return byId(st.categories, x.cat)?.name || (x.type === 'iowe' && it.fijo.has('cat') && !x.cat ? 'No es un gasto mío' : ''); case 'acc': case 'to': return nombreCuenta(byId(st.accounts, x[k])); case 'medio': return x.medio === 'persona' ? x.person : nombreCuenta(byId(st.accounts, x.medio));
     case 'target': { const o = destino(st, x); return !o ? '' : o.pl && x.type === 'cuota' ? (o.pl.n === 1 ? 'Pago único' : `Cuota ${o.i + 1} de ${o.pl.n}`) : o.label; } case 'goal': return byId(st.goals, x.goal)?.name || ''; case 'cuotas': return x.cuotas ? `${x.cuotas} cuotas` : ''; case 'day': return x.day ? `Día ${x.day}` : ''; case 'month': return x.month ? `${x.once ? 'Solo' : 'Desde'} ${monthName(x.month)}` : '';
     case 'split': return x.split?.people.length ? x.split.people.map(y => y.person).join(', ') : ''; case 'link': { const e = enlace(st, x.link); return e ? (e.pl ? (e.pl.n === 1 ? `Pago de ${e.pl.name}` : `Cuota ${e.i + 1} de ${e.pl.n}`) : `Fijo de ${monthName(x.link.month).split(' ')[0]}`) : ''; } case 'ya': return !it.posible ? '' : x.ya === 'no' ? 'Es otro pago' : x.ya ? 'Es el mismo pago' : ''; default: return x[k] || ''; }
 }
@@ -1817,7 +1820,7 @@ const resto = (it, enDia) => { const x = it.txn, ve = k => (it.img && (k === 'ca
 function pideDato(it, k, luego) {
   const x = it.txn, pon = v => { elegir(st, it, k, v); luego(k); }, lista = (label, l, ver) => pickSheet(label, l.map(y => ({ ...ver(y), pick: () => pon(y.id) })));
   const cifra = async (msg, v, { cero = false, entero = false } = {}) => { const t = await dialog(msg, { ok: 'Aceptar', input: v, danger: false, modo: entero ? 'numeric' : 'decimal' }); if (t === null) return; const n = entero ? parseInt(t, 10) : parseAmount(t); if (!(n > 0 || (cero && n === 0))) return toast(entero ? 'Escribe un número.' : 'Escribe un monto mayor que cero.', 'bad'); pon(n); };
-  const cuentas = c => lista(etiqueta(x, k), cuentasPara(st, x.type, k).filter(a => a.id !== c), a => ({ label: a.name, ic: tile(accGlyph(a), a.color, 'ci'), on: a.id === x[k] })), persona = f => peopleSheet([x.person], ([n]) => n && f(n), { one: true, entities: true });
+  const cuentas = c => lista(etiqueta(x, k), porTipo(cuentasPara(st, x.type, k).filter(a => a.id !== c)), a => ({ ...opcionCuenta(a), on: a.id === x[k] })), persona = f => peopleSheet([x.person], ([n]) => n && f(n), { one: true, entities: true });
   const mes = m => [{ label: `Desde ${monthName(m)}`, on: x.month === m && !x.once, pick: () => { x.once = false; pon(m); } }, { label: `Solo ${monthName(m)}`, on: x.month === m && x.once, pick: () => { x.once = true; pon(m); } }];
   ({ type: () => lista('Tipo', Object.keys(REGISTROS).map(id => ({ id })), y => ({ label: REGISTROS[y.id].op || REGISTROS[y.id].n, on: y.id === x.type && !it.duda.has('type') })),
     amount: () => cifra(it.sug.amount && !x.amount ? `Claude leyó ${money(it.sug.amount, { cur: monedaDe(st, x) })}, que no está en tu mensaje. Escribe el monto correcto.` : 'Monto', x.amount || it.sug.amount ? centsToInput(x.amount || it.sug.amount) : '', { cero: x.type === 'balance' }),
@@ -1826,7 +1829,7 @@ function pideDato(it, k, luego) {
     date: () => dateSheet(x.date, pon), limit: () => pickSheet('Fecha límite', [{ label: 'Sin fecha límite', on: !x.limit, pick: () => pon('') }, { label: x.limit ? dayLabel(x.limit) : 'Elegir fecha', on: !!x.limit, extra: h('input', { type: 'date', class: 'date-in', value: x.limit, 'aria-label': 'Fecha límite', onchange: e => { if (validIso(e.target.value)) { e.target.closest('.modal').close(); pon(e.target.value); } } }) }]), month: () => pickSheet('Desde', [0, 1, 2].flatMap(n => mes(shiftMonth(monthKey(today()), n)))),
     cat: () => catSheet(tipoCat(x.type), x.cat, pon, 'Categoría', x.type === 'iowe' ? 'No es un gasto mío' : null), acc: () => cuentas(x.type === 'transfer' ? x.to : ''), to: () => cuentas(x.acc), goal: () => (metasPropias(st).length ? lista('Meta', metasPropias(st), g => ({ label: g.name, ic: tile('piggy-bank', '#D16D8C', 'ci'), on: g.id === x.goal })) : toast('No hay metas para elegir. Crea una primero.', 'bad')),
     person: () => { const con = ['got', 'gave'].includes(x.type) ? peopleList(st, { entities: true }).filter(p => destinos(st, { ...x, person: p.name }).length) : []; con.length ? pickSheet('Persona', con.map(p => ({ label: p.name, ic: whoTile(p.name, p.entity), on: norm(p.name) === norm(x.person), pick: () => pon(p.name) }))) : persona(pon); },
-    medio: () => { const c = cuentasPara(st, 'buy', 'medio'), con = () => persona(n => { x.person = n; pon('persona'); }); c.length ? pickSheet('Medio de pago', [...c.map(a => ({ label: a.name, ic: tile(accGlyph(a), a.color, 'ci'), on: a.id === x.medio, pick: () => pon(a.id) })), { label: 'Con una persona', ic: tile('users', null, 'neutral ci'), on: x.medio === 'persona', pick: con }]) : con(); },
+    medio: () => { const c = cuentasPara(st, 'buy', 'medio'), con = () => persona(n => { x.person = n; pon('persona'); }); c.length ? pickSheet('Medio de pago', [...c.map(a => ({ ...opcionCuenta(a), on: a.id === x.medio, pick: () => pon(a.id) })), { label: 'Con una persona', ic: tile('users', null, 'neutral ci'), on: x.medio === 'persona', pick: con }]) : con(); },
     target: () => { const l = destinos(st, x), otro = (t, label) => ({ label, pick: () => { elegir(st, it, 'type', t); luego('type'); } }); l.length ? lista(etiqueta(x, k), l, o => ({ label: o.label, sub: money(o.open, { cur: o.cur }), on: o.id === x.target })) : pickSheet('Sin deuda pendiente', x.type === 'got' ? [otro('income', 'Registrar como ingreso'), otro('iowe', 'Registrar como deuda mía')] : x.type === 'gave' ? [otro('expense', 'Registrar como gasto'), otro('lend', 'Registrar como préstamo')] : [otro('expense', 'Registrar como gasto'), otro('buy', 'Registrar la compra en cuotas')]); },
     link: () => { const e = enlace(st, x.link); pickSheet('Pago pendiente', [{ label: `${e.name}: ${valor(it, 'link').toLowerCase()}`, on: true, pick: () => pon(x.link) }, { label: 'Es otro gasto', pick: () => pon(null) }]); },
     ya: () => { const t = it.posible, ov = sheet('Posible pago ya registrado', [h('div', { class: 'ya' }, txRow(t, false), h('small', { class: 'muted' }, `${dayLabel(t.date)} · ${accName(t.accountId)}`))], { foot: [btn('Es el mismo pago', () => { ov.close(); pon(t.id); }, 'primary block'), btn('Es otro pago', () => { ov.close(); pon('no'); }, 'block')] }); },
@@ -1842,7 +1845,7 @@ function splitSheet(it, luego) {
 }
 // Cambiar la cuenta de una fila leída en una imagen: casi siempre es la de toda la imagen, así que se pregunta una vez
 function deTodas(it, otras, luego) {
-  const g = it.img.g, k = ladoDe(it), id = it.txn[k]; pickSheet(`${byId(st.accounts, id)?.name || 'Cuenta'}`, [{ label: 'Solo este registro', pick: () => {} }, { label: `Los ${otras.length + 1} de la imagen ${g.n}`, pick: () => { g.acc = id; for (const y of [it, ...otras]) { delete y.img.suya; revisar(st, ponCuenta(st, y)); } luego(); } }]);
+  const g = it.img.g, k = ladoDe(it), id = it.txn[k]; pickSheet(`${nombreCuenta(byId(st.accounts, id)) || 'Cuenta'}`, [{ label: 'Solo este registro', pick: () => {} }, { label: `Los ${otras.length + 1} de la imagen ${g.n}`, pick: () => { g.acc = id; for (const y of [it, ...otras]) { delete y.img.suya; revisar(st, ponCuenta(st, y)); } luego(); } }]);
 }
 // Todos los datos de un registro, uno por línea. Se corrige cualquiera, también el tipo
 function editaRegistro(it) {
@@ -1903,12 +1906,15 @@ VIEWS.claude = ({ modo = 'registrar' }) => {
   const dias = () => porDia(chat.pend), hoyToca = () => diaActual(dias(), chat.dia), porGuardar = () => (hoyToca()?.items || []).filter(it => !it.rep), enDia = () => chat.pend.some(it => it.img) || dias().length > 1;
   const irA = d => { chat.dia = d; chat.err = ''; chat.draw(true); };
   const elDia = d => (d === SIN_FECHA ? 'Sin fecha' : nombreDia(d)), barra = (l, x) => { const i = l.indexOf(x), va = k => (l[k] ? () => irA(l[k].dia) : null); return navBar(elDia(x.dia), { prev: va(i - 1), next: va(i + 1), sub: l.length === 1 ? null : l.length === i + 1 ? `Último de ${l.length} días` : `Día ${i + 1} de ${l.length}`, pick: l.length > 1 ? () => pickSheet('Días por guardar', l.map(y => { const n = y.items.filter(it => !it.rep).length; return { label: elDia(y.dia), sub: n === 1 ? '1 registro' : `${n} registros`, on: y === x, pick: () => irA(y.dia) }; })) : null }); };
-  // Lo que se decide una vez por imagen: su cuenta, si no se sabe, y el día en que se tomó, si dice Hoy o Ayer. Lo elegido se queda en su botón
-  // Al elegir la cuenta de una imagen, la toman las demás de ese mismo banco que aún no la tienen: no se pregunta dos veces lo mismo
-  const cabeza = (g, conDia = false) => { const c = byId(st.accounts, g.acc), img = chat.fotos.find(i => i.n === g.n), nombre = `Imagen ${g.n}`, pon = id => { const iguales = new Set(chat.pend.map(it => it.img?.g).filter(y => y && y !== g && !y.acc && g.origen && y.origen === g.origen)); g.acc = id; for (const y of iguales) { y.pide = true; y.acc = id; } for (const it of chat.pend) if (it.img?.g === g || iguales.has(it.img?.g)) revisar(st, ponCuenta(st, it)); chat.err = ''; chat.draw(); };
+  // De qué cuenta son las imágenes, siempre a la vista porque una cuenta mal puesta descuadra todo, y el día en que se tomaron, si dicen Hoy o Ayer. Lo elegido se queda en su botón
+  // Al elegir la cuenta, la toman las demás imágenes de ese banco que muestran lo mismo y aún no la tienen: no se pregunta dos veces
+  const cabeza = (l, conDia = false) => { const g = l[0], c = byId(st.accounts, g.acc), img = chat.fotos.find(i => i.n === g.n), nombre = l.length === 1 ? `Imagen ${g.n}` : `Imágenes ${enumera(l.map(y => y.n))}`, cual = l.length === 1 ? `la imagen ${g.n}` : `las imágenes ${enumera(l.map(y => y.n))}`;
+    const pon = id => { const van = new Set([...l, ...chat.pend.map(it => it.img?.g).filter(y => y && !y.acc && g.origen && y.origen === g.origen && y.producto === g.producto && y.mon === g.mon)]); for (const y of van) y.acc = id; for (const it of chat.pend) if (van.has(it.img?.g)) revisar(st, ponCuenta(st, it)); chat.err = ''; chat.draw(); };
     return h('div', { class: 'img-h' }, img ? miniFoto(img) : null, h('span', { class: 'img-n' }, h('strong', null, g.clase === 'boleta' ? 'Boleta' : ORIGENES[g.origen] || 'Captura'), h('small', null, nombre)),
-      g.pide ? h('button', { type: 'button', class: 'chip' + (c ? '' : ' falta'), 'aria-label': `Cuenta de ${nombre.toLowerCase()}: ${c?.name || 'falta cuenta'}`, onclick: () => pickSheet(`Cuenta de la ${nombre.toLowerCase()}`, activeAccs().filter(a => a.kind !== 'invest').map(a => ({ label: a.name, ic: tile(accGlyph(a), a.color, 'ci'), on: a.id === g.acc, pick: () => pon(a.id) }))) }, h('span', null, c?.name || 'Falta cuenta'), glyph('chevron-right', 2.2)) : null,
+      h('button', { type: 'button', class: 'chip' + (c ? '' : ' falta'), 'aria-label': `Cuenta de ${cual}: ${nombreCuenta(c) || 'falta cuenta'}`, onclick: () => pickSheet(esBilletera(g) ? `¿De qué cuenta sale tu ${ORIGENES[g.origen]}?` : `${g.producto === 'tarjeta' ? 'Tarjeta' : g.producto || !g.origen ? 'Cuenta' : 'Cuenta o tarjeta'} de ${cual}`, porTipo(moneyAccs()).sort((a, b) => (g.producto === 'tarjeta' ? Number(b.kind === 'credit') - Number(a.kind === 'credit') : 0)).map(a => ({ ...opcionCuenta(a), on: a.id === g.acc, pick: () => pon(a.id) }))) }, h('span', null, nombreCuenta(c) || (g.producto === 'tarjeta' ? 'Falta tarjeta' : 'Falta cuenta')), glyph('chevron-right', 2.2)),
       conDia ? h('button', { type: 'button', class: 'chip toma', 'aria-label': `Día en que se tomó la ${nombre.toLowerCase()}: ${dayDate(g.tomada)}`, onclick: () => dateSheet(g.tomada, v => { if (v > today()) return toast('Elige una fecha que ya pasó.', 'bad'); const era = chat.dia; tomadaEl(st, chat.pend, g, v); if (!chat.pend.some(it => diaDe(it) === era)) chat.dia = ''; chat.draw(); }) }, h('span', null, `Captura del ${dayDate(g.tomada)}`), glyph('chevron-right', 2.2)) : null); };
+  // Las imágenes del día que son de la misma cuenta van en una sola fila; la que dice Hoy o Ayer va aparte, con el día en que se tomó
+  const cabezas = (x, gs) => { const out = new Map(); for (const g of [...gs].sort((a, b) => a.n - b.n)) { const rel = !!g.tomada && x.items.some(it => it.img?.g === g && it.img.rel), k = rel ? `n${g.n}` : [g.clase === 'boleta', g.origen, g.acc || `${g.producto}|${g.mon}`].join('|'); out.has(k) ? out.get(k)[0].push(g) : out.set(k, [[g], rel]); } return [...out.values()].map(([l, rel]) => cabeza(l, rel)); };
   // Lo que ya está anotado ese día, y lo que se repite entre las fotos: aparte y a un toque
   const aparte = (l, ya = []) => { const n = l.length + ya.length, linea = (t, s, m, b) => h('div', { class: 'rev' }, h('span', { class: 'tx-main' }, h('span', { class: 'tx-t' }, t), h('span', { class: 'tx-s' }, s)), h('span', { class: 'tx-a' }, m), b); return h('details', { class: 'aparte', open: chat.abierto || null, ontoggle: e => { chat.abierto = e.currentTarget.open; } }, h('summary', null, h('span', null, n === 1 ? '1 ya registrado o repetido' : `${n} ya registrados o repetidos`), glyph('chevron-right', 2.2)),
     l.map(it => linea(`${titulo(it)} · ${valor(it, 'date')}`, it.rep.texto, valor(it, 'amount'), btn('Registrar igual', () => { decide(it, 'otro'); chat.draw(); }, 'small'))), ya.map(t => linea(t.note || catOf(t)?.name || TYPES[t.type]?.n || 'Movimiento', `Ya registrado en ${accName(t.accountId)}`, m$(t.amount, t.accountId), null))); };
@@ -1919,26 +1925,26 @@ VIEWS.claude = ({ modo = 'registrar' }) => {
   const linea = it => { const x = it.txn, m = it.img || {}, tr = x.type === 'transfer', mas = x.type === 'income' || x.type === 'got' || x.type === 'borrow', otro = m.nombre && norm(m.nombre) !== norm(x.note) ? `En ${ORIGENES[m.g.origen] || 'la imagen'}: ${m.nombre}` : '', parecido = it.parecido && m.dec !== 'igual', cat = REGISTROS[x.type].campos.includes('cat');
     return h('li', { class: 'lin' + (it.rep ? ' no' : '') }, h('span', { class: 'lin-n num' }, `${it.n}.`), h('div', null, h('p', { class: 'lin-t' }, h('span', null, titulo(it)), h('strong', { class: 'num' }, x.amount ? (mas ? '+' : '') + junto(money(x.amount, { cur: monedaIt(it) })) : 'Falta monto')),
       h('p', { class: 'lin-s' }, [cat ? valor(it, 'cat') || 'Sin categoría' : REGISTROS[x.type].n, tr ? [valor(it, 'acc'), valor(it, 'to')].filter(Boolean).join(' → ') : valor(it, 'acc'), hora12(m.hora), otro].filter(Boolean).join(' · ')), x.split?.people.length && x.amount ? h('p', { class: 'lin-s' }, junto(`Tu parte ${money(x.split.mine)}. Te deben: ${x.split.people.map(y => `${y.person} ${money(y.amount)}`).join(', ')}`)) : null, it.avisos.map(a => h('p', { class: 'lin-s warn-t' }, junto(a))),
-      it.parecido ? [h('p', { class: 'lin-s duda' }, junto(`${m.dec ? 'Registrado antes' : 'Se parece a'}: ${yaTexto(st, it.parecido, x.date)}.`)), h('div', { class: 'opc' }, opcion(it, 'mismo', 'Es el mismo', m.dec === 'mismo'), opcion(it, 'otro', 'Es otro', m.dec === 'igual'))] : null,
+      it.parecido ? [h('p', { class: 'lin-s duda' }, junto(`${it.parecido.imagen ? 'Puede ser el mismo pago' : m.dec ? 'Registrado antes' : 'Se parece a'}: ${yaTexto(st, it.parecido, x.date)}.`)), h('div', { class: 'opc' }, opcion(it, 'mismo', 'Es el mismo', m.dec === 'mismo'), opcion(it, 'otro', 'Es otro', m.dec === 'igual'))] : null,
       m.proceso && !parecido ? [h('p', { class: 'lin-s duda' }, 'En proceso: el banco aún no termina de cobrarlo.'), h('div', { class: 'opc' }, opcion(it, 'agregar', 'Registrar', m.pro === 'si'), opcion(it, 'no_agregar', 'No registrar', m.pro === 'no'))] : null)); };
   const pregunta1 = l => (!enTexto() && enDia() && l.every(it => it.ok) ? 'Así quedará registrado.' : enDia() ? preguntaDia(l, titulo) : l.every(it => it.ok) ? (l.length === 1 ? 'Revísalo y guárdalo.' : 'Revísalos y guárdalos.') : preguntaDia(l, titulo));
   const tarjeta = () => { const todos = dias(), l = todos.filter(x => x.hay), x = diaActual(todos, chat.dia); if (!x) return h('div', { class: 'ella reg' }, h('p', null, 'Todo esto ya está registrado.'), aparte(chat.pend));
-    chat.dia = x.dia; numera(x); const texto = enTexto(), de = x.items.filter(it => !it.rep), rep = x.items.filter(it => it.rep && !(texto && it.rep.dicho)), ya = enDia() ? st.txns.filter(t => t.date === x.dia && !x.items.some(it => (it.rep?.t || it.parecido)?.id === t.id)) : [], gs = [...new Set(de.map(it => it.img?.g))].filter(Boolean); for (const g of gs) if (!g.acc && de.some(it => it.img?.g === g && !it.img.suya)) g.pide = true;
-    return h('div', { class: 'ella reg' + (enDia() ? ' dia' : '') }, enDia() ? barra(l, x) : null, gs.map(g => [g, !!g.tomada && x.items.some(it => it.img?.g === g && it.img.rel)]).filter(([g, rel]) => g.pide || rel).sort((a, b) => a[0].n - b[0].n).map(([g, rel]) => cabeza(g, rel)), texto ? h('ol', { class: 'lins' }, visibles(x).map(linea)) : h('div', { class: 'revs' }, de.map(fila)), rep.length || ya.length ? aparte(rep, ya) : null, h('p', { class: 'preg-d' }, junto(pregunta1(de)))); };
+    chat.dia = x.dia; numera(x); const texto = enTexto(), de = x.items.filter(it => !it.rep), rep = x.items.filter(it => it.rep && !(texto && it.rep.dicho)), ya = enDia() ? st.txns.filter(t => t.date === x.dia && !x.items.some(it => (it.rep?.t || it.parecido)?.id === t.id)) : [], gs = [...new Set(de.map(it => it.img?.g))].filter(Boolean);
+    return h('div', { class: 'ella reg' + (enDia() ? ' dia' : '') }, enDia() ? barra(l, x) : null, cabezas(x, gs), texto ? h('ol', { class: 'lins' }, visibles(x).map(linea)) : h('div', { class: 'revs' }, de.map(fila)), rep.length || ya.length ? aparte(rep, ya) : null, h('p', { class: 'preg-d' }, junto(pregunta1(de)))); };
   // Al quitar una fila se va también su copia, si otra foto muestra el mismo movimiento. Devuelve todo lo que salió, para poder deshacer
-  const quita = l => { const copias = chat.pend.filter(y => !l.includes(y) && y.img?.dup && l.some(it => it.img?.g.n === y.img.dup && it.img.leido === y.img.leido && it.txn.date === y.txn.date)), van = [...l, ...copias]; chat.pend = chat.pend.filter(y => !van.includes(y)); return van; };
+  const quita = l => { const van = [...l, ...copiasDe(l, chat.pend)]; chat.pend = chat.pend.filter(y => !van.includes(y)); return van; };
   // Lo que se quita o se descarta vuelve con un toque
   const vuelve = (l, dia) => { chat.pend = [...l.filter(it => !chat.pend.includes(it)), ...chat.pend]; for (const it of chat.pend) { it.fijo.delete('ya'); revisar(st, it); } chat.dia = dia; chat.en = chat.items.at(-1); chat.draw(true); };
   const cuantos = (n, que = 'registro') => (n === 1 ? `1 ${que}` : `${n} ${que}s`), cierre = e => { if (!chat.pend.length) { if (chat.varios) e.partes.push({ t: 'No queda nada por guardar.' }); chat.varios = false; chat.en = null; chat.dia = ''; } else { chat.varios = true; chat.en = e; } };
-  const descarta = (e = chat.en) => { const x = hoyToca(), l = x ? x.items : chat.pend, suelto = !enDia(); chat.err = ''; chat.pend = chat.pend.filter(it => !l.includes(it)); if (x) e.partes.push({ q: l, dia: x.dia, t: suelto ? 'Registros descartados.' : `${elDia(x.dia)}: ${cuantos(x.items.filter(it => !it.rep).length)} sin guardar.` }); else chat.varios = true; cierre(e); chat.draw(true); };
+  const descarta = (e = chat.en) => { const x = hoyToca(), l = x ? [...x.items, ...copiasDe(x.items, chat.pend)] : chat.pend, suelto = !enDia(); chat.err = ''; chat.pend = chat.pend.filter(it => !l.includes(it)); if (x) e.partes.push({ q: l, dia: x.dia, t: suelto ? 'Registros descartados.' : `${elDia(x.dia)}: ${cuantos(x.items.filter(it => !it.rep).length)} sin guardar.` }); else chat.varios = true; cierre(e); chat.draw(true); };
   // Guardar queda fijo sobre la caja, para no buscarlo al final de una lista larga. Mientras se escribe, deja su lugar a la conversación
   const pasa = () => { const l = porDecidir(hoyToca()?.items || []); if (l.length) { chat.err = l.length === 1 ? 'Falta decidir un registro.' : `Falta decidir ${l.length} registros.`; chat.draw(); try { [...log.querySelectorAll('.lin')].find(b => b.querySelector('.opc') && !b.querySelector('.chip.on'))?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {} return false; } chat.err = ''; chat.listos.add(chat.dia); chat.draw(true); return true; };
   const pie = h('div', { class: 'guarda' }), dibujaPie = () => { const n = porGuardar().length; pie.classList.toggle('hidden', !chat.pend.length); pie.replaceChildren(...(chat.pend.length ? [chat.err ? h('p', { class: 'err', role: 'alert' }, chat.err) : null, h('div', { class: 'ops' }, n ? btn('Descartar', () => descarta()) : btn('Terminar', () => descarta(), 'primary'), n && enTexto() ? btn('Pasar a registrar', () => pasa(), 'primary') : n ? btn(n === 1 ? 'Guardar registro' : `Guardar ${n} registros`, () => guarda(), 'primary') : null)].filter(Boolean) : [])); for (const b of pie.querySelectorAll('button')) b.disabled = chat.busy; };
   const guarda = (e = chat.en) => { for (const it of chat.pend) revisar(st, it); repetidos(st, chat.pend, chat.propios); const dia = hoyToca()?.dia, l = porGuardar(), mal = l.filter(it => !it.ok); chat.err = mal.length ? (mal.length === 1 ? 'Falta completar un registro.' : `Falta completar ${mal.length} registros.`) : ''; if (mal.length) { chat.draw(); const b = log.querySelector('.chip.falta'); try { b?.focus({ preventScroll: true }); b?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {} return false; } if (!l.length) return false;
-    const conDia = enDia(), rep = hoyToca().items.filter(it => it.rep), x = guardar(st, l); if (!x.ok) { chat.err = `${titulo(x.it)}: no se puede guardar junto con los anteriores. Quítalo o cámbialo.`; chat.draw(); return false; }
-    for (const it of l) if (it.img?.g.origen && it.img.g.acc && !it.img.suya) (st.settings.imgAcc ||= {})[it.img.g.origen] = it.img.g.acc; // la próxima captura de ese banco ya trae su cuenta
+    const conDia = enDia(), rep = [...new Set([...hoyToca().items.filter(it => it.rep), ...copiasDe(l, chat.pend)])], x = guardar(st, l); if (!x.ok) { chat.err = `${titulo(x.it)}: no se puede guardar junto con los anteriores. Quítalo o cámbialo.`; chat.draw(); return false; }
+    for (const it of l) if (it.img?.g.origen && it.img.g.acc && !it.img.suya) recuerdaCuenta(st, it.img.g.origen, it.img.g.acc); // la próxima captura de ese banco ya trae su cuenta
     const uno = l.length === 1 ? `${titulo(l[0])}, ${valor(l[0], 'amount')}` : ''; chat.pend = chat.pend.filter(it => !l.includes(it) && !rep.includes(it)); e.partes.push({ h: { l: [...l, ...rep], x, dia, v: huella() }, t: conDia ? `${elDia(dia)}: ${l.length === 1 ? `guardado ${uno}` : `${cuantos(l.length)} guardados`}.` : l.length === 1 ? `Guardado: ${uno}.` : `${cuantos(l.length)} guardados.` });
-    for (const id of x.txns) chat.propios.add(id); if (chat.pend.length) repetidos(st, chat.pend, chat.propios); cierre(e); save(); guardaPendiente(); chat.draw(true); return true; };
+    for (const id of x.txns) chat.propios.add(id); chat.propios.hasta = Math.max(chat.propios.hasta || 0, ...[...l, ...chat.pend].map(it => it.img?.g.n || 0)); if (chat.pend.length) repetidos(st, chat.pend, chat.propios); cierre(e); save(); guardaPendiente(); chat.draw(true); return true; };
   const hecho = (p, e) => dice(junto(p.t), p.h.v !== huella() ? null : btn('Deshacer', () => { if (p.h.v !== huella()) return chat.draw(); p.h.x.deshacer(st); save(); e.partes = e.partes.filter(y => y !== p && y.t !== 'No queda nada por guardar.'); vuelve(p.h.l, p.h.dia); }, 'small'));
   const SIGUE = 'Sigue en la última respuesta.', leyendo = e => (e.paso || !e.fotos?.length ? e.paso || 'Leyendo…' : e.fotos.length === 1 ? 'Leyendo la imagen…' : `Leyendo las imágenes: ${e.leidas || 0} de ${e.fotos.length}…`);
   const turno = e => { const mia = e === chat.en && chat.pend.length > 0; return h('div', { class: 'turno' }, e.fotos?.length ? tiraFotos(e.fotos) : null, e.q ? h('p', { class: 'yo' }, e.q) : null, e.busy ? h('div', { class: 'ella' }, h('p', null, leyendo(e))) : [e.partes.map(x => parte(x, e)), mia ? tarjeta() : null, !mia && !e.partes.length ? dice(SIGUE) : null]); };
@@ -1976,7 +1982,7 @@ VIEWS.claude = ({ modo = 'registrar' }) => {
           if (c.decidir.length) { puestos++; const dijo = c.decidir.map(([it, que]) => { decide(it, que); return `${titulo(it)}: ${{ mismo: 'no se registra, ya estaba', otro: 'se registra', agregar: 'se registra, en proceso', no_agregar: 'no se registra' }[que]}.`; }); e.partes.push({ c: dijo }); }
           if (c.irA) { if (dias().some(x => x.hay && x.dia === c.irA)) { chat.dia = c.irA; puestos++; } else di(`No hay registros por guardar del ${dayDate(c.irA)}.`); } if (c.texto) di(c.texto); }
         for (const k of m.otros) e.partes.push({ otro: k }); m.notas.forEach(t => di(t)); });
-      e.partes = e.partes.filter((x, i) => !x.t || e.partes.findIndex(y => y.t === x.t) === i); if (chat.pend.some(it => it.img)) repetidos(st, chat.pend, chat.propios);
+      e.partes = e.partes.filter((x, i) => !x.t || e.partes.findIndex(y => y.t === x.t) === i); if (chat.pend.some(it => it.img)) repetidos(st, chat.pend, chat.propios); for (const it of nuevos) if (it.img) chat.listos.delete(diaDe(it)); // fotos nuevas de un día ya revisado: se conversan antes de guardar
       if (leidas.length > 1 && nuevos.length) { const f = nuevos.map(diaDe).filter(d => d !== SIN_FECHA).sort(); e.partes.unshift({ t: `${leidas.length} imágenes leídas: ${cuantos(nuevos.length)}${!f.length ? '' : f[0] === f.at(-1) ? ` del ${dayDate(f[0])}` : ` del ${dayDate(f[0])} al ${dayDate(f.at(-1))}`}.` }); }
       if (faltan.length) { const error2 = error?.code === 'cancelled' ? 'Lectura detenida.' : ['refused', 'invalid_json', 'empty_completion'].includes(error?.code) ? 'Claude no pudo leer una parte.' : askError(error); if (error?.message === 'bloqueo') chat.faltan = faltan.length; devuelve(e, faltan); di(!leidas.length ? error2 : `${error2} ${faltan.length === 1 ? 'Falta 1 imagen: está en la caja' : `Faltan ${faltan.length} imágenes: están en la caja`} para enviarla${faltan.length === 1 ? '' : 's'} otra vez.`, error?.code !== 'cancelled'); if (!leidas.length && !chat.text) chat.text = q; }
       else if (error) { if (error.code === 'cancelled') { di('Lectura detenida.'); if (!chat.text) chat.text = q; } else if (['refused', 'invalid_json', 'empty_completion'].includes(error.code)) di(NO_ENTENDIDO.registrar); else { di(askError(error), 1); if (!chat.text) chat.text = q; } } // si falló la conexión, el mensaje vuelve a la caja

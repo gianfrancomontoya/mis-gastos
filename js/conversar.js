@@ -10,7 +10,7 @@ import { byId, accCur } from './model.js';
 import { limpio, MAX_TEXTO } from './claude.js';
 import { dato, textoPlano, sinRespaldo } from './consultar.js';
 import { REGISTROS, nuevoRegistro, revisar, monedaDe, yaTexto } from './registro.js';
-import { ORIGENES } from './imagenes.js';
+import { ORIGENES, esBilletera } from './imagenes.js';
 
 export const POR_ENVIO = 3, A_LA_VEZ = 2, SIN_FECHA = '9999-12-31'; // pocas imágenes por consulta: se leen mejor, y si una falla se pierde menos
 const MAX_FILAS = 150, MAX_YA = 40, MAX_TURNOS = 4;
@@ -39,12 +39,12 @@ export const hora12 = t => { if (!t) return ''; const [h, m] = t.split(':').map(
 
 // Lo que solo puede decidir la persona: si un gasto en proceso va, y si uno parecido es el mismo que ya registró
 export const porDecidir = l => l.filter(it => it.falta.includes('rep') || it.falta.includes('pro'));
-const lista = l => (l.length === 1 ? `${l[0]}` : `${l.slice(0, -1).join(', ')} y ${l.at(-1)}`);
+export const enumera = l => (l.length === 1 ? `${l[0]}` : `${l.slice(0, -1).join(', ')} y ${l.at(-1)}`);
 // Lo que se pregunta de un día: primero la cuenta de una imagen, después lo que hay que decidir, después qué fue lo que no tiene descripción o categoría, después lo demás. Si no falta nada, si está bien.
 export function preguntaDia(l, nombre) {
-  const g = l.find(it => it.img && !it.img.g.acc && !it.img.suya)?.img.g; if (g) return `¿De qué cuenta es la imagen ${g.n}?`;
-  const dec = porDecidir(l); if (dec.length > 1) return `Falta decidir ${lista(dec.map(it => it.n))}.`; if (dec.length) return dec[0].falta.includes('rep') ? `¿${nombre(dec[0])} es el que ya registraste?` : `¿Se registra ${nombre(dec[0])}, que está en proceso?`;
-  const sin = l.filter(it => it.img?.prov && it.img.persona && it.txn.note === it.img.nombre && ['expense', 'income'].includes(it.txn.type)); if (sin.length) return sin.length === 1 ? `¿Qué fue ${sin[0].txn.type === 'income' ? 'lo que te envió' : 'el pago a'} ${sin[0].img.nombre}?` : `¿Qué fueron ${lista(sin.map(it => it.n))}? Solo se ve el nombre de la persona.`;
+  const g = l.find(it => it.img && !it.img.g.acc && !it.img.suya)?.img.g; if (g) return esBilletera(g) ? `¿De qué cuenta sale tu ${ORIGENES[g.origen]}?` : g.producto === 'tarjeta' ? `¿De qué tarjeta es la imagen ${g.n}?` : g.producto || !g.origen ? `¿De qué cuenta es la imagen ${g.n}?` : `¿De qué cuenta o tarjeta es la imagen ${g.n}?`;
+  const dec = porDecidir(l); if (dec.length > 1) return `Falta decidir ${enumera(dec.map(it => it.n))}.`; if (dec.length) return dec[0].falta.includes('rep') ? (dec[0].parecido?.imagen ? `¿${nombre(dec[0])} es el mismo de la imagen ${dec[0].parecido.imagen}?` : `¿${nombre(dec[0])} es el que ya registraste?`) : `¿Se registra ${nombre(dec[0])}, que está en proceso?`;
+  const sin = l.filter(it => it.img?.prov && it.img.persona && it.txn.note === it.img.nombre && ['expense', 'income'].includes(it.txn.type)); if (sin.length) return sin.length === 1 ? `¿Qué fue ${sin[0].txn.type === 'income' ? 'lo que te envió' : 'el pago a'} ${sin[0].img.nombre}?` : `¿Qué fueron ${enumera(sin.map(it => it.n))}? Solo se ve el nombre de la persona.`;
   const mal = l.filter(it => !it.ok), cat = mal.filter(it => it.falta.length === 1 && it.falta[0] === 'cat' && it.txn.amount && ['expense', 'income'].includes(it.txn.type)), que = it => `${nombre(it)} (${money(it.txn.amount, { cur: it.img?.mon || 'PEN' })})`;
   if (cat.length && cat.length === mal.length) { const v = cat.slice(0, 3).map(que), mas = cat.length - v.length; return cat.length === 1 ? `¿Qué fue ${v[0]}?` : `¿Qué fueron ${mas ? `${v.join(', ')} y ${mas} más` : `${v.slice(0, -1).join(', ')} y ${v.at(-1)}`}?`; }
   return mal.length ? (l.length === 1 ? 'Falta un dato para guardarlo.' : `Faltan datos en ${mal.length} de ${l.length}.`) : '¿Está bien así?';
@@ -98,12 +98,12 @@ export function decide(it, que) { const m = it.img; if (que === 'mismo') m.dec =
 const CAMPOS = Object.keys(nuevoRegistro(1, '').txn);
 export function aBorrador({ pend, dia, n, nimg, faltan = 0, propios = [] }) {
   if (!pend.length) return null; const gs = [...new Set(pend.map(it => it.img?.g).filter(Boolean))];
-  return JSON.parse(JSON.stringify({ v: 1, dia: dia || '', n, nimg, faltan, propios: [...propios].slice(-300), imagenes: gs.map(({ n, clase, origen, acc, total, tomada, pide }) => ({ n, clase, origen, acc, total, tomada, pide })),
+  return JSON.parse(JSON.stringify({ v: 1, dia: dia || '', n, nimg, faltan, propios: [...propios].slice(-300), imagenes: gs.map(({ n, clase, origen, producto, mon, acc, total, tomada, pide }) => ({ n, clase, origen, producto, mon, acc, total, tomada, pide })),
     filas: pend.map(it => ({ n: it.n, usual: it.usual || '', txn: it.txn, fijo: [...it.fijo], duda: [...it.duda], sug: it.sug, pide: it.pide, ...(it.img ? { img: { ...it.img, g: gs.indexOf(it.img.g) } } : {}) })) }));
 }
 export function deBorrador(st, b) {
   const nada = { pend: [], dia: '', n: 0, nimg: 0, faltan: 0, propios: new Set() }, obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : null), ent = (x, max = 1e6) => (Number.isInteger(x) && x >= 0 && x <= max ? x : 0), txt = (x, m = 60) => (typeof x === 'string' ? limpio(x, m) : ''), cts = x => (Number.isInteger(x) && x >= 0 && x <= 1e8 ? x : null), claves = l => (Array.isArray(l) ? l.filter(k => k === 'rep' || CAMPOS.includes(k)) : []);
-  if (!obj(b) || b.v !== 1 || !Array.isArray(b.filas)) return nada; const gs = (Array.isArray(b.imagenes) ? b.imagenes : []).slice(0, 200).map(g => ({ n: ent(g?.n), clase: txt(g?.clase, 20), origen: Object.hasOwn(ORIGENES, g?.origen) ? g.origen : '', acc: byId(st.accounts, g?.acc) ? g.acc : '', total: ent(g?.total), ...(validIso(g?.tomada || '') ? { tomada: g.tomada } : {}), ...(g?.pide ? { pide: true } : {}) })), pend = [], usados = new Set();
+  if (!obj(b) || b.v !== 1 || !Array.isArray(b.filas)) return nada; const gs = (Array.isArray(b.imagenes) ? b.imagenes : []).slice(0, 200).map(g => ({ n: ent(g?.n), clase: txt(g?.clase, 20), origen: Object.hasOwn(ORIGENES, g?.origen) ? g.origen : '', producto: ['cuenta', 'tarjeta'].includes(g?.producto) ? g.producto : '', mon: ['PEN', 'USD'].includes(g?.mon) ? g.mon : '', acc: byId(st.accounts, g?.acc) ? g.acc : '', total: ent(g?.total), ...(validIso(g?.tomada || '') ? { tomada: g.tomada } : {}), ...(g?.pide ? { pide: true } : {}) })), pend = [], usados = new Set();
   for (const f of b.filas.slice(0, 1000)) {
     const t = obj(f?.txn); if (!t || !Object.hasOwn(REGISTROS, t.type) || !ent(f.n) || usados.has(f.n)) continue; usados.add(f.n);
     const it = nuevoRegistro(f.n, txt(f.usual, 40)), x = it.txn; for (const k of CAMPOS) { const v = t[k]; if (['amount', 'toAmount', 'per'].includes(k)) x[k] = cts(v); else if (['cuotas', 'day'].includes(k)) x[k] = ent(v, 600) || null; else if (k === 'once') x[k] = v === true; else if (k === 'split') x[k] = obj(v) && Array.isArray(v.people) ? { people: v.people.slice(0, 12).map(p => ({ person: txt(p?.person, 40), amount: cts(p?.amount) })), even: v.even === true, mine: cts(v.mine) || 0 } : null; else if (k === 'link') x[k] = obj(v) ? { ...v } : null; else x[k] = txt(v, 60); }
@@ -111,5 +111,5 @@ export function deBorrador(st, b) {
     const m = obj(f.img), g = m && gs[m.g]; if (g) it.img = { g, entra: typeof m.entra === 'boolean' ? m.entra : null, hora: /^\d\d:\d\d$/.test(m.hora) ? m.hora : '', mon: ['PEN', 'USD'].includes(m.mon) ? m.mon : null, nombre: txt(m.nombre, 40), orden: ent(m.orden), leido: cts(m.leido), ...(txt(m.rel, 12) ? { rel: txt(m.rel, 12) } : {}), ...(['igual', 'mismo'].includes(m.dec) ? { dec: m.dec } : {}), ...(m.suya ? { suya: true } : {}), ...Object.fromEntries(['men', 'prov', 'persona', 'proceso'].filter(k => m[k] === true).map(k => [k, true])), ...(['si', 'no'].includes(m.pro) ? { pro: m.pro } : {}), ...(typeof m.igual === 'string' && byId(st.txns, m.igual) ? { igual: m.igual } : {}), ...(m.cat ? { cat: 1 } : {}), ...(m.faltaba ? { faltaba: true } : {}), ...(Array.isArray(m.aviso) ? { aviso: [txt(m.aviso[0], 20), txt(m.aviso[1], 160)] } : {}) };
     pend.push(revisar(st, it));
   }
-  return pend.length ? { pend, dia: b.dia === SIN_FECHA || validIso(b.dia || '') ? b.dia : '', n: Math.max(ent(b.n), ...usados), nimg: Math.max(ent(b.nimg), 0, ...gs.map(g => g.n)), faltan: ent(b.faltan, 999), propios: new Set((Array.isArray(b.propios) ? b.propios : []).slice(0, 300).filter(x => typeof x === 'string')) } : nada;
+  return pend.length ? { pend, dia: b.dia === SIN_FECHA || validIso(b.dia || '') ? b.dia : '', n: Math.max(ent(b.n), ...usados), nimg: Math.max(ent(b.nimg), 0, ...gs.map(g => g.n)), faltan: ent(b.faltan, 999), propios: Object.assign(new Set((Array.isArray(b.propios) ? b.propios : []).slice(0, 300).filter(x => typeof x === 'string')), { hasta: Math.max(0, ...gs.map(g => g.n)) }) } : nada;
 }

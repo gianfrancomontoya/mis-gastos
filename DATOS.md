@@ -30,7 +30,7 @@ v                  1
 settings           { lockMinutes, lockOnHideSeconds, lastBackupAt, backupEveryDays, usdRate, createdAt,
                      seenAlerts?: avisos solo informativos ya vistos (no vuelven a la lista), readAlerts?: claves de los avisos marcados como leídos, period?: "week" | "month" | "year" (cómo prefiere ver Inicio y Reportes),
                      daysClosed?: true si ve los días cerrados, theme?: 'light' | 'dark' (sin él o 'auto', el tema del teléfono), icon?: '' | 'marea' | 'cumbre' | 'maceta' | 'cometa' | 'faro' (solo dentro de Claude: ícono y nombre que se ven al abrir), splitwiseName?: su nombre en Splitwise,
-                     imgAcc?: { yape | bcp | interbank | …: id de cuenta } (la cuenta que eligió para las capturas de cada banco o billetera), ... }
+                     imgAcc?: { yape | bcp | interbank | …: id de cuenta, "bcp:tarjeta"?: id, "bcp:usd"?: id, … } (la cuenta que eligió para las capturas de cada banco o billetera; desde la 2.16 un banco puede tener además su tarjeta de crédito y su cuenta en dólares. Una billetera, como Yape o Plin, apunta a la cuenta de banco de la que paga), ... }
 accounts[]         cuentas
 categories[]       categorías
 txns[]             movimientos
@@ -190,7 +190,7 @@ Claude escribe aparece en la app abierta.
 ```json
 { "items": { "3f9c0a1b2c3d4e5f60718293": {
   "type": "expense", "date": "2026-12-21", "amount": 2000,
-  "accountId": "<id de Yape>", "categoryId": "<id de Taxi>",
+  "accountId": "<id de BCP>", "categoryId": "<id de Taxi>",
   "note": "taxi", "createdAt": "2026-12-21T15:04:00.000Z", "source": "claude" } } }
 ```
 

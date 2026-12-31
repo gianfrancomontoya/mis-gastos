@@ -142,7 +142,7 @@ test('la descripción repetida trae su categoría, y se guarda con la fecha y la
 });
 
 test('el formulario corto sigue sirviendo para transferir entre monedas y para dividir', async () => {
-  const st = await estadoCompleto(); const a = await entra(st); const doc = a.w.document; const usd = st.accounts.find(x => x.currency === 'USD' && !x.kind); const elige = async (campo, nombre) => { await abreHoja(doc, `[aria-label^="${campo}"]`); await a.toca(nombre); };
+  const st = await estadoCompleto(); const a = await entra(st); const doc = a.w.document; const usd = st.accounts.find(x => x.currency === 'USD' && !x.kind); const elige = async (campo, nombre) => { await abreHoja(doc, `[aria-label^="${campo}"]`); await a.toca(new RegExp(`^${nombre}`)); };
   doc.querySelector('.tab.add').click(); await espera(5); await a.toca('Transferencia'); await a.escribe('0', '100'); await elige('Hacia', usd.name); await a.escribe('0.00', '27.55'); await a.toca('Guardar'); await espera(60);
   let t = desdeDocumentos(a.db.volcado()).txns.find(x => x.type === 'transfer' && x.toAmount === 2755); assert.equal(t.amount, 10000); assert.equal(t.toAccountId, usd.id);
   doc.querySelector('.tab.add').click(); await espera(5); await a.escribe('0', '61'); await elige('Cuenta', 'Efectivo'); await a.toca('Dividir'); await a.toca('Nueva persona'); await a.escribe('Ej: Ana', 'Elena'); await a.escribe('987', '999 000 111'); await a.toca('Agregar'); await a.toca('Aceptar (1)'); assert.equal(doc.querySelector('.split-row input').value, '30.50', 'se reparte solo'); await elige('Categoría', 'Comida'); await a.toca('Guardar'); await espera(60);
@@ -200,7 +200,7 @@ test('taxi: origen y destino en dos toques, con tus lugares', async () => {
 
 test('la cuota de una persona se puede pagar con tarjeta, y la siguiente ya lo sabe', async () => {
   const st = await estadoCompleto(); const visa = st.accounts.find(x => x.kind === 'credit'); const pl = st.plans.find(x => x.withKind === 'person' && x.dir === 'pay'); const vieja = new Date(); vieja.setMonth(vieja.getMonth() - 2); pl.firstDate = vieja.toISOString().slice(0, 8) + '05'; const a = await entra(st); const doc = a.w.document;
-  const fila = () => [...doc.querySelectorAll('.aviso')].find(x => x.textContent.includes(pl.name)); await avisos(a); fila().querySelector('.aviso-go').click(); await espera(5); assert.match(doc.querySelector('.enlace').textContent, /Cuota 1 de 6/); await abreHoja(doc, '[aria-label^="Cuenta"]'); await a.toca(visa.name); await a.toca('Guardar', 750);
+  const fila = () => [...doc.querySelectorAll('.aviso')].find(x => x.textContent.includes(pl.name)); await avisos(a); fila().querySelector('.aviso-go').click(); await espera(5); assert.match(doc.querySelector('.enlace').textContent, /Cuota 1 de 6/); await abreHoja(doc, '[aria-label^="Cuenta"]'); await a.toca(new RegExp(`^${visa.name}`)); await a.toca('Guardar', 750);
   fila().querySelector('.aviso-go').click(); await espera(60); const t = desdeDocumentos(a.db.volcado()).txns.filter(x => x.source === 'cuotas' && x.person === pl.person); assert.equal(t.length, 2); assert.ok(t.every(x => x.accountId === visa.id && x.note === pl.name && x.type === 'expense')); assert.deepEqual(Object.keys(a.db.volcado()[B].plans.find(x => x.id === pl.id).paid), ['0', '1']); assert.deepEqual(a.errores, []);
 });
 

@@ -5,7 +5,7 @@
 //   Lo demás se deduce de sus datos (la cuenta habitual, la deuda pendiente, el monto de la cuota) y queda a la vista en `pide` para cambiarlo.
 import { montoCerca, comparten } from './cuadrar.js';
 import { uid, norm, today, validIso, monthKey, dayDate, money } from './util.js';
-import { byId, accCur, usdRate, addTxn, removeTxns, payRecurring, asCuota, payCuota, pendingFor, maybePaid, nextCuota, planCuotas, planLabel, planAccount, whoOf, openDebtsOf, debtOpen, debtName, settlePerson, payDebt, peopleList, rememberPerson, creditInfo, accountBalances, setLimit, firstCuotaDate, planFirst, splitTotal } from './model.js';
+import { byId, accCur, nombreCuenta, usdRate, addTxn, removeTxns, payRecurring, asCuota, payCuota, pendingFor, maybePaid, nextCuota, planCuotas, planLabel, planAccount, whoOf, openDebtsOf, debtOpen, debtName, settlePerson, payDebt, peopleList, rememberPerson, creditInfo, accountBalances, setLimit, firstCuotaDate, planFirst, splitTotal } from './model.js';
 
 // Todo lo que se puede registrar conversando, con sus datos. `cuenta: 'pen'`: solo cuentas en soles, porque las deudas van en soles.
 export const REGISTROS = {
@@ -160,4 +160,4 @@ export function guardar(st, items) {
   const nuevos = Object.fromEntries(L.map(k => [k, new Set(st[k].filter(y => !antes[k].has(y.id)).map(y => y.id))]));
   return { ok: true, n: items.length, txns: [...nuevos.txns], deshacer(S) { for (const f of [...atras].reverse()) f(S); removeTxns(S, S.txns.filter(t => nuevos.txns.has(t.id))); for (const k of L.slice(1)) if (S[k]?.some(y => nuevos[k].has(y.id))) S[k] = S[k].filter(y => !nuevos[k].has(y.id)); } };
 }
-export const yaTexto = (st, t, dia = '') => `${t.note || byId(st.categories, t.categoryId)?.name || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })}${t.date === dia ? '' : `, ${dayDate(t.date)}`}${byId(st.accounts, t.accountId) ? `, ${byId(st.accounts, t.accountId).name}` : ''}`;
+export const yaTexto = (st, t, dia = '') => `${t.imagen ? `el de la imagen ${t.imagen}, ` : ''}${t.note || byId(st.categories, t.categoryId)?.name || 'Sin descripción'}, ${money(t.amount, { cur: accCur(st, t.accountId) })}${t.date === dia ? '' : `, ${dayDate(t.date)}`}${byId(st.accounts, t.accountId) ? `, ${nombreCuenta(byId(st.accounts, t.accountId))}` : ''}`;

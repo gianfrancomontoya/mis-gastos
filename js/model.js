@@ -111,6 +111,9 @@ export function countedAmount(t) { return t.split ? t.split.mine : Math.max(0, t
 // ---------- Monedas: cuentas en soles (PEN) o dólares (USD) ----------
 // Cada movimiento está en la moneda de su cuenta. Los totales y reportes se muestran en soles
 // usando el tipo de cambio guardado en el movimiento (t.rate) o el que pusiste en la app.
+// Cómo se nombra una cuenta donde no se ve su ícono: una tarjeta de crédito que se llama solo "BCP" se lee "Tarjeta BCP", para no confundirla con la cuenta de ese banco
+export const nombreCuenta = a => (!a ? '' : a.kind === 'credit' && !/tarjeta|cr[eé]dito|visa|master|amex|american|diners/i.test(a.name) ? `Tarjeta ${a.name}` : a.name);
+export const tipoCuenta = a => (a?.kind === 'credit' ? 'Tarjeta de crédito' : a?.kind === 'invest' ? 'Inversión' : a?.currency === 'USD' ? 'En dólares' : '');
 export const accCur = (st, id) => byId(st.accounts, id)?.currency || 'PEN';
 export function usdRate(st) { return st.settings.usdRate || 0; }
 export function toPEN(st, t, amount) { return accCur(st, t.accountId) === 'USD' ? Math.round(amount * (t.rate || usdRate(st))) : amount; }
