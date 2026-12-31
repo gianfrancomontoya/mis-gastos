@@ -22,6 +22,18 @@ export const DANOS = [
   ['F-36 pago recibido hecho deuda', 'js/registro.js', "&& it.img.entra ? 'got' :", "&& 0 ? 'got' :", ['debe']],
   ['F-36 cuenta como gasto suyo', 'js/registro.js', 'categoryId: x.cat, split: { mine: d ? Math.max(0, x.amount - d.amount) : 0 }', 'categoryId: x.cat', ['reglas']],
   ['F-23 lo pendiente se pierde al bloquear', 'js/app.js', 'charlas.registrar.cierra?.(); guardaPendiente();', 'charlas.registrar.cierra?.();', ['conversar', 'capturas', 'cuadrar']],
+  ['F-05 persona sin guardar', 'js/model.js', "export function rememberPerson(st, name, phone, kind) {", "export function rememberPerson(st, name, phone, kind) { return name;", ['deudas', 'pantallas']],
+  ['F-09 pago ya anotado', 'js/model.js', "type = 'expense', cur = 'PEN' }, ref = today()) {\n", "type = 'expense', cur = 'PEN' }, ref = today()) { return null;\n", ['reglas']],
+  ['F-12 un pago en varias filas', 'js/model.js', "if (!g || g.length < 2 ||", "if (1 || !g || g.length < 2 ||", ['logica', 'pantallas']],
+  ['F-13 cuotas solo de bancos', 'js/model.js', "for (const pl of st.plans || []) if ((pl.dir === 'receive') === (dir === 'receive')) for (const c of", "for (const pl of st.plans || []) if (pl.withKind !== 'person' && (pl.dir === 'receive') === (dir === 'receive')) for (const c of", ['reglas']],
+  ['F-18 fechas de tarjeta sin día hábil', 'js/model.js', "acc => acc.shift ?? /\\binterbank\\b/.test(norm(acc.name))", "acc => acc.shift ?? false", ['logica', 'pantallas']],
+  ['F-24 el chat al revés', 'css/app.css', 'column-reverse', 'column', ['teclado']],
+  ['F-27 consulta que ignora lo que no entiende', 'js/consultar.js', "return y || falla(`No existe", "return y || l[0] || falla(`No existe", ['reglas']],
+  ['F-28 solo unas cuantas fotos', 'js/conversar.js', "export function enLotes(l, max) {", "export function enLotes(l, max) { l = l.slice(0, 4);", ['conversar', 'capturas']],
+  ['F-08 presupuesto sin mes', 'js/model.js', 'return once !== undefined ? once : limitFrom(v, mk);', 'return limitFrom(v, mk);', ['logica', 'pantallas']],
+  ['F-17 personas sin deuda a la vista', 'js/model.js', 'const o = debtOpen(d); if (o <= 0) continue; const e = at(d.person, false);', 'const o = debtOpen(d); const e = at(d.person, false);', ['vistas']],
+  ['F-20 PIN sin recuperación', 'js/app.js', "btn(digits ? 'Olvidé mi PIN' : 'Olvidé mi contraseña', () => forgotScreen(d)", "btn('Entrar', () => {}", ['pin']],
+  ['F-33 sin conversación previa', 'js/app.js', "(!chat.listos.has(x.dia) || porDecidir(x.items).length > 0)", 'false', ['conversar', 'capturas', 'cuadrar']],
 ];
 export async function corre({ solo = null, a = 4 } = {}) {
   const l = DANOS.filter(d => !solo || solo.some(x => d[0].includes(x))), out = [], base = fs.mkdtempSync(path.join(os.tmpdir(), 'danos-')); let n = 0;
