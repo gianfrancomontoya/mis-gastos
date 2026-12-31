@@ -39,6 +39,12 @@ export function mundo(az) {
   st.people = GENTE.slice(0, 4).map(name => ({ id: `p-${name}`, name })); return { st, reales };
 }
 export const catId = (st, n, type = 'expense') => st.categories.find(c => c.name === n && c.type === type).id;
+// Metas, y compras o préstamos en cuotas con una tarjeta o una persona, en los dos sentidos
+export function planes(az, st, reales) {
+  st.goals.push({ id: 'viaje', name: 'Viaje', target: 500000, entries: [] }, { id: 'compu', name: 'Computadora', target: 300000, entries: [] }); const cards = st.accounts.filter(a => a.kind === 'credit');
+  for (let n = az.entre(1, 3); n > 0; n--) { const card = az.si() && cards.length ? az.uno(cards) : null, dir = card || az.si() ? 'pay' : 'receive'; st.plans.push({ id: `pl-${n}`, dir, withKind: card ? 'card' : 'person', name: `Compra ${n}`, n: az.entre(1, 6), per: az.entre(100, 30000), firstDate: u.addDays(u.today(), az.entre(-40, 30)), categoryId: dir === 'receive' ? catId(st, 'Otros ingresos', 'income') : catId(st, 'Casa'), paid: {}, ...(card ? { accountId: card.id } : { person: az.uno(st.people).name }) }); }
+  if (az.si(0.3)) st.recurring.push({ id: 'fijo', name: 'Internet', amount: 9900, day: 5, categoryId: catId(st, 'Casa'), accountId: az.uno(reales).id, startMonth: u.monthKey(u.today()), done: [], skipped: [] }); return st;
+}
 // Lo que la persona ya tenía anotado: gastos sueltos, divididos y deudas con y sin su movimiento
 export function historia(az, st, n = 12) {
   const pen = st.accounts.filter(a => a.currency !== 'USD'), hoy = u.today();
@@ -75,7 +81,9 @@ export function completa(az, st, pend, it, p, { dec = 'otro' } = {}) {
     else if (q === 'cat') g.elegir(st, it, 'cat', az.uno(st.categories.filter(c => c.type === g.tipoCat(x.type) && !c.archived)).id);
     else if (q === 'person') g.elegir(st, it, 'person', az.uno(st.people).name); else if (q === 'type') g.elegir(st, it, 'type', p.entra ? 'income' : 'expense');
     else if (q === 'amount') { const d = g.destino(st, x); if (d && !d.libre && x.amount > d.open) return 'el pago supera la deuda'; g.elegir(st, it, 'amount', p.amount); } else if (q === 'date') g.elegir(st, it, 'date', p.date);
-    else if (q === 'target') { const d = g.destinos(st, x); if (!d.length) return 'no hay deuda que pagar'; g.elegir(st, it, 'target', az.uno(d).id); } else if (q === 'ya') g.elegir(st, it, 'ya', 'no');
+    else if (q === 'target') { const d = g.destinosDe ? g.destinosDe(st, it) : g.destinos(st, x); if (!d.length) return 'no hay deuda que pagar'; g.elegir(st, it, 'target', az.uno(d).id); } else if (q === 'ya') g.elegir(st, it, 'ya', 'no');
+    else if (q === 'goal') { if (!st.goals.length) return 'falta goal'; g.elegir(st, it, 'goal', az.uno(st.goals).id); } else if (q === 'cuotas') g.elegir(st, it, 'cuotas', az.entre(2, 12)); else if (q === 'note') g.elegir(st, it, 'note', 'Algo'); else if (q === 'day') g.elegir(st, it, 'day', az.entre(1, 31));
+    else if (q === 'medio') { if (x.medio === p.real.id) return 'medio sigue faltando'; g.elegir(st, it, 'medio', g.destinosDe ? p.real.id : az.uno(st.accounts.filter(a => a.kind === 'credit').map(a => a.id).concat(p.real.id))); }
     else return `falta ${q} en ${x.type}`;
   } return `no se completa: ${it.falta}`;
 }

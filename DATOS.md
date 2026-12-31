@@ -131,7 +131,9 @@ La compra no es un movimiento: cada cuota pagada sí. Pagar una cuota son dos es
 `source: "cuotas"`, `person` si es con alguien; `expense` si él paga, o `reimburse` sin categoría si le pagan a él) y
 `plans[].paid["<i>"] = { date, txnId }` en la configuración. Sin la segunda, la cuota seguiría apareciendo en Avisos.
 Igual con un gasto fijo: el movimiento lleva `source: "fijo"`, el mes (`"AAAA-MM"`) se agrega a `recurring[].done` y
-`recurring[].paidWith["AAAA-MM"]` = id del movimiento, para que borrarlo lo devuelva a pendiente.
+`recurring[].paidWith["AAAA-MM"]` = id del movimiento, para que borrarlo lo devuelva a pendiente. Si dice que un pago es un gasto fijo nuevo,
+se guardan las dos cosas: el movimiento y el fijo, con ese mes ya pagado.
+Si dice que un pago es un ahorro para una meta sin cuenta, es una transferencia entre sus cuentas y además una entrada en `goals[].entries`.
 **Antes de registrar un pago pendiente, buscar si ya está anotado con otro nombre** (mismo monto, fechas cercanas). Si está, no crear otro movimiento:
 solo marcar la cuota o el mes con el id del que ya existe.
 

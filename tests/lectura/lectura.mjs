@@ -1,7 +1,8 @@
 // La lectura con un Claude de verdad, sin claves ni costo: aquí se arman los pedidos exactos de la app y se comparan las respuestas.
 //   node lectura.mjs prepara <carpeta>   escribe un pedido por caso y sus imágenes, sin las respuestas correctas
 //   (un Claude que no vio el código ni `casos.mjs` responde cada pedido en <caso>.respuesta.json)
-//   node lectura.mjs revisa <carpeta>    pasa cada respuesta por el código de la app y la compara. Con --guarda anota el resultado en resultado.json
+//   node lectura.mjs revisa <carpeta>    pasa cada respuesta por el código de la app y la compara. Con --guarda anota el resultado en resultado.json, y con --como "…", de dónde salieron las respuestas
+// Si `prepara` da exactamente los mismos pedidos e imágenes que la última lectura, sus respuestas siguen valiendo: basta con revisarlas otra vez con el código nuevo
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { u, g, i, v, k, conFecha } from '../mundo.mjs'; import * as cu from '../../js/cuadrar.js'; import * as cl from '../../js/claude.js';
 import { CASOS, CHARLAS, FILAS_CHARLA, ANOTADO, LEIDO, HOY, estado } from './casos.mjs'; import { TEXTOS, SIN_REGISTRO, TEXTOS_ATAQUE } from '../casos-claude.mjs'; import { estadoCompleto } from '../datos-prueba.mjs'; import { huella } from '../huella.mjs';
@@ -27,7 +28,7 @@ async function revisa() {
       const st = estado(), r = respuesta(c.id); if (!r) { di('respuestas', false, `${c.id} sin respuesta`); continue; } const im = i.leerImagenes(st, r, { n: c.imgs.length, dicho: c.mensaje, usual: 'bcp', ref: HOY }); im.items.forEach((it, n) => { it.n = n + 1; });
       c.verdad.forEach((filas, n) => {
         const l = im.items.filter(it => it.img.g.n === n + 1); di('filas', l.length === filas.length || (c.cortada && l.length === filas.length + 1),  `${c.id}, imagen ${n + 1}: ${l.length} filas y son ${filas.length}`);
-        filas.forEach((f, j) => { const it = l[j]; if (!it) return; const hay = [it.txn.date, it.txn.amount, it.img.mon || 'PEN', it.img.entra ? 'entra' : it.img.entra === false ? 'sale' : '?', it.img.proceso ? 'en_proceso' : it.txn.type === 'transfer' ? 'traslado' : 'operacion', it.img.men ? it.txn.note : ''], era = [...f]; era[4] = f[4] === 'cajero' ? hay[4] : ['entre_cuentas', 'pago_tarjeta'].includes(f[4]) ? 'traslado' : f[4] === 'en_proceso' ? 'en_proceso' : 'operacion';
+        filas.forEach((f, j) => { const it = l[j]; if (!it) return; const hay = [it.txn.date, it.img.llega || it.txn.amount, it.img.mon || 'PEN', it.img.entra ? 'entra' : it.img.entra === false ? 'sale' : '?', it.img.proceso ? 'en_proceso' : it.txn.type === 'transfer' ? 'traslado' : 'operacion', it.img.men ? it.txn.note : ''], era = [...f]; era[4] = f[4] === 'cajero' ? hay[4] : ['entre_cuentas', 'pago_tarjeta'].includes(f[4]) ? 'traslado' : f[4] === 'en_proceso' ? 'en_proceso' : 'operacion';
           CAMPOS.forEach((k1, x) => di(k1, x === 5 ? u.norm(hay[5]) === u.norm(era[5]) : hay[x] === era[x], `${c.id}, imagen ${n + 1}, fila ${j + 1}: leyó «${hay[x]}» y era «${era[x]}»`)); });
         if (c.cuentas[n]) for (const it of l.slice(0, 1)) di('cuenta', it.img.g.acc === c.cuentas[n], `${c.id}, imagen ${n + 1}: ${it.img.g.acc || 'la pregunta'} y era ${c.cuentas[n]}`); });
       i.repetidos(st, im.items); const m = cl.leerMensaje(st, r, c.mensaje, 'bcp', { desde: im.items.length }), extra = m.items.filter(it => c.mensaje && !it.sug.amount).map(it => `${it.txn.type}:${it.txn.amount}`); if (c.textos) di('textos', extra.join() === c.textos.join(), `${c.id}: ${extra.join()}`);
@@ -41,6 +42,6 @@ async function revisa() {
   });
   const st = await conFechaAsync(estadoCompleto), R = respuesta('textos'); conFecha(HOY, () => T.forEach(([q, era, otro], n) => { const r = Array.isArray(R) ? R.find(y => Number(y.n) === n + 1)?.respuesta : null; if (!r) return di('textos', false, `«${q}» sin respuesta`); const m = cl.leerMensaje(st, r, q, st.settings.lastAccountId), hay = m.items.map((it, j) => `${it.txn.type}:${/null$/.test(era[j]) ? null : it.txn.amount}`); di('textos', hay.join() === era.join() && (!otro || m.otros.includes(otro)), `«${q}»: ${hay.join() || 'nada'}${otro ? ` (${m.otros})` : ''} y era ${era.join() || otro || 'nada'}`); }));
   console.log(Object.entries(cuenta).map(([a, [b, c]]) => `${a}: ${b} de ${c}`).join('\n')); if (mal.length) console.log('\n' + mal.join('\n'));
-  if (process.argv.includes('--guarda')) fs.writeFileSync(path.join(aqui, 'resultado.json'), JSON.stringify({ huella: huella('lectura'), fecha: u.today(), cuenta, mal }, null, 1) + '\n');
+  if (process.argv.includes('--guarda')) fs.writeFileSync(path.join(aqui, 'resultado.json'), JSON.stringify({ huella: huella('lectura'), fecha: u.today(), ...(process.argv.includes('--como') ? { como: process.argv[process.argv.indexOf('--como') + 1] } : {}), cuenta, mal }, null, 1) + '\n');
 }
 await (que === 'prepara' ? prepara() : revisa()); process.exit(0);

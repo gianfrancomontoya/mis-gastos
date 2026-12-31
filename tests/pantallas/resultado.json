@@ -1,5 +1,5 @@
 {
- "huella": "ed813ddf6c29b6f7",
+ "huella": "211941c60e53ae0a",
  "fecha": "2026-12-31",
  "como": "A ojo, en la demostración pública (2.17), con datos inventados",
  "anchos": [
@@ -20,5 +20,6 @@
   "Más",
   "Cuentas"
  ],
- "mal": []
+ "mal": [],
+ "siguen_iguales": "Comparadas con la versión que se miró: 18 pantallas con el mismo contenido y el mismo CSS"
 }

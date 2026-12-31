@@ -5,7 +5,7 @@
 // Fuentes: OWASP LLM01:2025 (formato cerrado, mínimo privilegio, aprobación humana, contenido externo separado) y Anthropic, "Mitigate jailbreaks and prompt injections".
 import { norm, today, validIso, monthKey, dayDate, addDays, parseAmount } from './util.js';
 import { peopleList, cuentaDudosa, billeteras, conBilleteras } from './model.js';
-import { REGISTROS, SIN_CUENTA, nuevoRegistro, revisar, quien, tipoCat, cuentasPara } from './registro.js';
+import { REGISTROS, SIN_CUENTA, SIN_PAGO, nuevoRegistro, revisar, quien, tipoCat, cuentasPara } from './registro.js';
 
 export const MAX_TEXTO = 1500, MAX_MOVS = 20;
 const MAX_MONTO = 100_000_000; // S/ 1,000,000: más que eso no se registra hablando
@@ -90,8 +90,9 @@ export function leerRegistros(st, r, dicho, usual, { ref = today(), desde = 0, p
   const persona = v => { const t = limpio(typeof v === 'string' ? v : '', 40), n = norm(t); return n && !/[<>{}\[\]|]|https?:/.test(t) && (escrito.includes(n) || (gente.includes(n) && n.split(' ').some(w => w.length > 2 && escrito.includes(w)))) ? t : ''; };
   const monto = v => { const a = ['string', 'number'].includes(typeof v) ? parseAmount(String(v)) : null; return a > 0 && a <= MAX_MONTO ? a : null; }, nada = v => v == null || v === '', entero = v => { const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 600 ? n : null; }, cuales = v => { const l = (Array.isArray(v) ? v.slice(0, 150) : [v]).map(Number); return pend.filter(it => !it.rep && l.includes(it.n)); };
   for (const x of raw.slice(0, MAX_MOVS)) {
-    const completa = obj(x) ? cuales(x.completa) : [], type = !obj(x) ? null : nada(x.tipo) ? completa[0]?.txn.type || 'expense' : typeof x.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS, x.tipo) ? TIPOS[x.tipo] : null; if (!type) { raros++; continue; }
-    if (!nada(x.completa) && !completa.length && nada(x.monto) && nada(x.descripcion)) continue; // quiso cambiar algo que ya no está por guardar
+    let completa = obj(x) ? cuales(x.completa) : []; const type = !obj(x) ? null : nada(x.tipo) ? completa[0]?.txn.type || 'expense' : typeof x.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS, x.tipo) ? TIPOS[x.tipo] : null; if (!type) { raros++; continue; }
+    if (SIN_PAGO.includes(type) && completa.some(y => y.img)) { completa = completa.filter(y => !y.img); if (!completa.length && nada(x.monto)) { notas.push(`${REGISTROS[type].n}: se registra aparte del pago. Escríbelo con su monto.`); continue; } } // nunca reemplaza un pago leído de una captura
+    else if (!nada(x.completa) && !completa.length && nada(x.monto) && nada(x.descripcion)) continue; // quiso cambiar algo que ya no está por guardar
     const it = nuevoRegistro(desde + items.length + 1, usual), t = it.txn, usa = REGISTROS[type].campos, si = (k, v) => { t[k] = v; it.fijo.add(k); }, no = k => { if (usa.includes(k)) it.duda.add(k); }; t.type = type; if (completa.length) it.completa = completa.map(y => y.n); if (nada(x.tipo)) { if (!completa.length) it.duda.add('type'); } else it.fijo.add('type');
     const d = limpio(typeof x.descripcion === 'string' ? x.descripcion : '', 60); if (d && propia(d, dicho)) si('note', d[0].toUpperCase() + d.slice(1)); // solo palabras de la persona
     const a = monto(x.monto), per = monto(x.cada_cuota); if (type === 'buy' && per && montos.has(per)) { t.per = per; it.fijo.add('amount'); } else if (a) { if (montos.has(a)) si('amount', a); else it.sug.amount = a; } else if (type === 'balance' && ['0', 0, '0.00'].includes(x.monto) && /\b(0|cero|nada|sin (saldo|plata|dinero))\b/.test(escrito)) si('amount', 0); else if (!nada(x.monto)) no('amount'); // un monto que no está en el texto se propone, pero lo confirma la persona

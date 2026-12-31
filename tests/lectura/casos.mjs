@@ -41,7 +41,7 @@ const x = (l, n) => l.find(it => it.n === n).txn;
 export const CHARLAS = [
   ['me debe', 'el 4 lo pagué yo pero me lo debe Ana completo', l => x(l, 4).type === 'owed' && /ana/i.test(x(l, 4).person) && x(l, 4).amount === 12000],
   ['a medias', 'el 4 es a medias con Luis', l => x(l, 4).type === 'expense' && x(l, 4).split?.people?.[0]?.amount === 6000],
-  ['para una meta', 'el 3 lo separé para mi meta Viaje', l => x(l, 3).amount === 6500], ['en proceso', 'los que están en proceso sí regístralos', l => l.find(it => it.n === 5).img.pro === 'si'],
+  ['para una meta', 'el 3 lo separé para mi meta Viaje', l => x(l, 3).amount === 6500 && x(l, 3).type === 'transfer' && x(l, 3).goal === 'g1' && !!x(l, 3).acc], ['en proceso', 'los que están en proceso sí regístralos', l => l.find(it => it.n === 5).img.pro === 'si'],
   ['categoría y quitar', 'el de la bodega es comida, y quita el del cajero', (l, r) => /comida/i.test(r.cat(x(l, 1).cat)) && !l.some(it => it.n === 6)], ['no se sabe cuál', 'cambia la categoría de ese a taxi', (l, r) => r.antes === r.ahora],
   ['pago en partes', 'el 2 es de Ana, me está pagando parte de lo del cine', l => x(l, 2).type === 'got' && x(l, 2).amount === 3000], ['otro movimiento', 'también 15 de menú en efectivo', (l, r) => r.nuevos.join() === 'expense:1500'],
   ['corregir un monto', 'el 1 fueron 21 soles, no 12', l => x(l, 1).amount === 2100], ['mandar a guardar no es cambiar', '¿cuál es el más caro?', (l, r) => r.antes === r.ahora]];

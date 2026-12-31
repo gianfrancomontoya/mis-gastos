@@ -1,6 +1,7 @@
 {
- "huella": "9feb7a1203b03105",
+ "huella": "2f31d85fa65b37a2",
  "fecha": "2026-12-31",
+ "como": "Respuestas de la lectura de la 2.17: los 18 pedidos y las 13 imágenes de la 2.18 son idénticos; se volvieron a revisar con el código nuevo",
  "cuenta": {
   "filas": [
    13,
@@ -55,7 +56,5 @@
    10
   ]
  },
- "mal": [
-  "el pago se pierde: «el 3 lo separé para mi meta Viaje» deja la fila 3 como «Ahorro en una meta»"
- ]
+ "mal": []
 }
