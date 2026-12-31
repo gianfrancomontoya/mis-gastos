@@ -1,4 +1,4 @@
-// Fallas puestas a propósito, una por cada una que Gianfranco encontró y el código puede volver a tener. Si se quita la corrección y ninguna prueba cae, esa prueba no servía.
+// Fallas puestas a propósito, una por cada una que se encontró usando la app y el código puede volver a tener. Si se quita la corrección y ninguna prueba cae, esa prueba no servía.
 // Cada una: [falla, archivo, lo que está, lo que quedaría, pruebas que tienen que caer]. Si «lo que está» ya no aparece una sola vez, el código cambió: hay que escribirla de nuevo.
 // node danos.mjs las corre todas. Fuente: Google, "Practical Mutation Testing at Scale" (cambiar el código a propósito para saber si las pruebas lo notan).
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
