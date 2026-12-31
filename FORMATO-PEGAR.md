@@ -20,7 +20,9 @@ fecha | gasto | monto | categoría | cuenta | nota | dividir: Ana, Luis
 
 - **fecha**: `AAAA-MM-DD`, `hoy` o `ayer` (también acepta `d/m/aaaa`).
 - **tipo**: `gasto`, `ingreso`, `transferencia`, `me debe` o `le debo`.
-- **me debe / le debo**: deudas que ya existían; van a Divisiones y no tocan sus cuentas.
+- **me debe / le debo**: deudas de antes, que no salieron de sus cuentas; van a Deudas y no tocan sus saldos.
+  Si él pagó algo que otra persona le debe completo, no es `me debe`: es un `gasto` con su cuenta y
+  `dividir:` por todo el monto (`gasto | 30 | Taxi | Yape | taxi | dividir: Ana 30`). Si no dijo con qué pagó, pregúntale.
   `le debo` es algo que otra persona pagó por él (en su mensaje de WhatsApp aparece restando).
 - **monto**: positivo, con punto decimal (`15.50`); acepta coma (`15,50`) y `S/`.
 - **categoría / cuenta**: se comparan sin importar mayúsculas ni tildes. Si no

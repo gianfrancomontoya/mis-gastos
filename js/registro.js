@@ -12,7 +12,7 @@ export const REGISTROS = {
   expense: { n: 'Gasto', campos: ['amount', 'note', 'cat', 'acc', 'date', 'split', 'link', 'ya'] },
   income: { n: 'Ingreso', campos: ['amount', 'note', 'cat', 'acc', 'date'] },
   transfer: { n: 'Transferencia', campos: ['amount', 'acc', 'to', 'toAmount', 'note', 'date'] },
-  owed: { n: 'Te debe', op: 'Me deben', campos: ['person', 'amount', 'note', 'date'] },
+  owed: { n: 'Te debe', op: 'Me deben', cuenta: 'pen', campos: ['person', 'amount', 'note', 'acc', 'cat', 'date'] }, // lo que pagó por alguien: el gasto sale de su cuenta y la deuda queda unida a él. Solo deuda (acc = SIN_CUENTA) es solo si lo dice
   iowe: { n: 'Le debes', op: 'Debo un gasto mío', campos: ['person', 'amount', 'note', 'cat', 'date'] },
   lend: { n: 'Le prestaste', op: 'Presté dinero', cuenta: 'pen', campos: ['person', 'amount', 'acc', 'note', 'date'] },
   borrow: { n: 'Te prestó', op: 'Me prestaron dinero', cuenta: 'pen', campos: ['person', 'amount', 'acc', 'note', 'date'] },
@@ -26,7 +26,13 @@ export const REGISTROS = {
   fixed: { n: 'Gasto fijo nuevo', campos: ['note', 'amount', 'day', 'cat', 'acc'] },
   goal: { n: 'Meta nueva', campos: ['note', 'amount', 'limit'] },
   balance: { n: 'Saldo de una cuenta', campos: ['acc', 'amount'] } };
-const FORMA = { type: 'expense', amount: null, note: '', date: '', cat: '', acc: '', to: '', toAmount: null, person: '', target: '', goal: '', cuotas: null, per: null, medio: '', month: '', once: false, day: null, limit: '', split: null, link: null, ya: '' };
+const FORMA = { type: 'expense', amount: null, note: '', date: '', cat: '', acc: '', to: '', toAmount: null, person: '', target: '', goal: '', cuotas: null, per: null, medio: '', month: '', once: false, day: null, limit: '', split: null, link: null, ya: '', deuda: '' }; // deuda: la que ya estaba anotada sin su pago, y este registro completa
+export const SIN_CUENTA = 'no';
+// Los datos que de verdad lleva un registro: una deuda que no salió de ninguna cuenta no tiene categoría que pedir
+export const camposDe = x => (x.type === 'owed' && (!x.acc || x.acc === SIN_CUENTA) ? REGISTROS.owed.campos.filter(k => k !== 'cat') : REGISTROS[x.type].campos);
+// Lo que muestra una captura movió dinero de una cuenta, así que nunca es solo una deuda: si entró, es un pago o un préstamo que recibió; si salió, lo pagó
+const tipoReal = (it, v) => (!it.img || it.img.entra === null ? v : v === 'owed' && it.img.entra ? 'got' : v === 'iowe' ? (it.img.entra ? 'borrow' : 'gave') : v);
+export const tiposDe = it => Object.keys(REGISTROS).filter(k => tipoReal(it, k) === k);
 export const nuevoRegistro = (n, usual, x = {}) => ({ n, usual, txn: { ...FORMA, ...x }, fijo: new Set(), duda: new Set(), sug: {}, pide: [], falta: [], avisos: [], ok: false });
 
 const vivas = st => st.accounts.filter(a => !a.archived && a.kind !== 'invest');
@@ -61,6 +67,13 @@ function elegido(st, x, dijoMonto) {
   if (l.length === 1) return l[0]; if (/^todo\b|\btodo$/.test(norm(x.note))) { const t = l.find(o => o.id === 'todo'); if (t) return t; }
   if (dijoMonto) { const justo = l.filter(o => o.open === x.amount); return justo.length === 1 ? justo[0] : null; } return null;
 }
+// La deuda que un registro completa: la misma persona, y todavía sin su pago
+const porCompletar = (st, x) => (x.type === 'owed' && x.acc !== SIN_CUENTA && st.debts.find(d => d.id === x.deuda && !d.txnId && d.direction === 'owed_to_me' && norm(d.person) === norm(x.person))) || null;
+// La persona dijo que un pago de una captura es el de una deuda ya anotada sin movimiento. Falta registrarlo: es lo que pagó por alguien o, si la deuda era suya, su pago. Falso si no queda nada por hacer
+export function unirADeuda(st, it, id) {
+  const d = byId(st.debts, id), suya = d?.direction === 'i_owe'; if (!d || d.txnId || (suya && !(debtOpen(d) > 0))) return false; const x = it.txn, pon = (k, v) => { x[k] = v; it.fijo.add(k); it.duda.delete(k); };
+  elegir(st, it, 'type', suya ? 'gave' : 'owed'); pon('person', d.person); if (suya) pon('target', `d:${d.id}`); else { x.deuda = d.id; if (d.note) pon('note', d.note); } it.img.unida = true; delete it.img.dec; revisar(st, it); return true;
+}
 const pagoTarjeta = (st, x) => { const a = byId(st.accounts, x.to), c = x.type === 'transfer' && a?.kind === 'credit' ? creditInfo(st, a) : null; return c && accCur(st, x.acc) === accCur(st, x.to) ? c.statement || c.owed || null : null; };
 export const enlace = (st, l) => { if (!l) return null; if (l.rec) { const r = byId(st.recurring, l.rec); return r && !(r.done || []).includes(l.month) && { name: r.name, amount: r.amount, cat: r.categoryId, acc: r.accountId, r }; } const pl = byId(st.plans, l.plan), c = pl && planCuotas(st, pl)[l.i]; return c && !c.paid ? { name: pl.name, amount: c.amount, cat: pl.categoryId, acc: planAccount(st, pl), pl, i: c.i } : null; };
 export const categoriaDeAntes = (st, note, type) => deAntes(st, note, tipoCat(type));
@@ -74,16 +87,16 @@ export function ponCuenta(st, it) {
 }
 // Deduce lo que la persona no dijo, calcula lo que falta y avisa de posibles repetidos. Corre al leer, tras cada cambio y justo antes de guardar.
 export function revisar(st, it, ref = today()) {
-  const x = it.txn, { fijo, duda } = it, usa = REGISTROS[x.type].campos, pone = [], falta = []; const libre = k => usa.includes(k) && !fijo.has(k) && !duda.has(k), pon = (k, v, ver = true) => { x[k] = v; if (v && ver) pone.push(k); }, mal = (k, no) => { if (duda.has(k) || no) falta.push(k); };
+  const x = it.txn, { fijo, duda } = it, une = x.deuda && porCompletar(st, x), usa = camposDe(x), pone = [], falta = []; const libre = k => usa.includes(k) && !fijo.has(k) && !duda.has(k), pon = (k, v, ver = true) => { x[k] = v; if (v && ver) pone.push(k); }, mal = (k, no) => { if (duda.has(k) || no) falta.push(k); };
   const cuentas = cuentasPara(st, x.type), dijo = k => fijo.has(k);
-  if (libre('date')) x.date = ref; if (libre('month')) pon('month', monthKey(ref));
+  if (!une) x.deuda = ''; if (libre('date')) x.date = ref; if (libre('month')) pon('month', monthKey(ref));
   // una meta que es una cuenta avanza con una transferencia
   if ((x.type === 'save' || x.type === 'take') && libre('goal')) { const g = metasPropias(st), por = (st.goals || []).filter(y => coincide(x.note, y.name)), uno = por.length === 1 ? por[0] : g.length === 1 && !por.length && st.goals.length === 1 ? g[0] : null;
     if (uno?.accountId) { const lado = x.type === 'save' ? 'to' : 'acc'; x.type = 'transfer'; x.note = ''; x[lado] = uno.accountId; fijo.add(lado); return revisar(st, it, ref); } pon('goal', uno?.id || ''); }
   if (libre('target')) pon('target', elegido(st, x, dijo('amount'))?.id || ''); const d = usa.includes('target') ? destino(st, x) : null;
   if (libre('link')) x.link = x.type === 'expense' && !x.split && (x.note || catOk(st, x)) ? pendingFor(st, x.note || byId(st.categories, x.cat)?.name || '', 'expense', x.date) : null; const en = usa.includes('link') ? enlace(st, x.link) : null; if (!en) x.link = usa.includes('link') ? null : x.link; else pone.push('link');
   if (libre('cat')) pon('cat', en?.cat || deAntes(st, x.note, tipoCat(x.type)));
-  if (libre('acc')) { const pref = [d?.pl && planAccount(st, d.pl), en?.acc, it.usual].filter(id => id && id !== x.to && cuentas.some(a => a.id === id)); const otro = REGISTROS[x.type].cuenta === 'pen' ? cuentas.find(a => !a.kind)?.id : ''; pon('acc', x.type === 'balance' ? '' : pref[0] || otro || ''); }
+  if (libre('acc')) { const pref = [d?.pl && planAccount(st, d.pl), en?.acc, it.usual].filter(id => id && id !== x.to && cuentas.some(a => a.id === id)); const otro = REGISTROS[x.type].cuenta === 'pen' ? cuentas.find(a => !a.kind)?.id : ''; pon('acc', x.type === 'balance' || x.type === 'owed' /* con qué pagó no se supone: se pregunta */ ? '' : pref[0] || otro || ''); }
   if (libre('medio')) { const c = cuentasPara(st, x.type, 'medio'); pon('medio', x.person ? 'persona' : c.length === 1 ? c[0].id : ''); }
   if (x.type === 'buy' && x.per && x.cuotas) x.amount = x.per * x.cuotas; else if (libre('amount') && !it.sug.amount) pon('amount', d ? d.open : en ? en.amount : pagoTarjeta(st, x));
   if (d?.pl?.withKind === 'card') { x.acc = d.pl.accountId; pone.splice(0, pone.length, ...pone.filter(k => k !== 'acc')); it.pide = it.pide.filter(k => k !== 'acc'); } // una cuota de tarjeta va en esa tarjeta: no hay nada que elegir
@@ -92,7 +105,7 @@ export function revisar(st, it, ref = today()) {
   if (usa.includes('person')) mal('person', !x.person); if (['buy', 'fixed', 'goal'].includes(x.type)) mal('note', !x.note.trim());
   if (usa.includes('target') && (x.person || x.type === 'cuota')) mal('target', !d); if (d && !d.libre && x.amount > d.open && !falta.includes('amount')) falta.push('amount');
   // debes algo: o fue un gasto tuyo, con su categoría, o la persona dice que no lo es
-  if (usa.includes('cat') && !(en?.pl && en.pl.categoryId) && !(x.type === 'iowe' && dijo('cat') && !x.cat)) mal('cat', !catOk(st, x)); if (usa.includes('acc')) mal('acc', !cuentas.some(a => a.id === x.acc));
+  if (usa.includes('cat') && !(en?.pl && en.pl.categoryId) && !(x.type === 'iowe' && dijo('cat') && !x.cat)) mal('cat', !catOk(st, x)); if (usa.includes('acc')) mal('acc', !cuentas.some(a => a.id === x.acc) && !(x.type === 'owed' && x.acc === SIN_CUENTA && !it.img));
   if (x.type === 'transfer') { const to = vivas(st).find(a => a.id === x.to && a.id !== x.acc); mal('to', !to); if (to && x.acc && accCur(st, x.acc) !== accCur(st, to.id)) { mal('toAmount', !(x.toAmount > 0)); if (!x.toAmount && x.amount && usdRate(st)) it.sug.toAmount = Math.round(accCur(st, x.acc) === 'USD' ? x.amount * usdRate(st) : x.amount / usdRate(st)); } else x.toAmount = null; }
   if (x.type === 'buy') { mal('cuotas', !(x.cuotas >= 2 && x.cuotas <= 120)); mal('medio', !(x.medio === 'persona' ? x.person : cuentasPara(st, 'buy', 'medio').some(a => a.id === x.medio))); }
   if (usa.includes('goal')) mal('goal', !metasPropias(st).some(g => g.id === x.goal)); if (x.type === 'budget') mal('month', !(x.month >= monthKey(ref))); if (x.type === 'fixed') mal('day', !(x.day >= 1 && x.day <= 31)); if (x.type === 'goal') mal('limit', !!x.limit && !validIso(x.limit));
@@ -103,22 +116,25 @@ export function revisar(st, it, ref = today()) {
 
   const otraMoneda = it.img?.mon && x[ladoDe(it)] && REGISTROS[x.type].campos.includes(ladoDe(it)) && accCur(st, x[ladoDe(it)]) !== it.img.mon; if (otraMoneda) falta.push(ladoDe(it)); // un consumo en dólares no se anota como soles
   it.falta = [...new Set(falta)]; it.ok = !it.falta.length; it.pide = [...new Set([...it.pide, ...it.falta, ...pone])].filter(k => k === 'type' || usa.includes(k)).filter(k => k !== 'toAmount' || x.toAmount || it.falta.includes(k)); it.avisos = [];
-  if (otraMoneda) it.avisos.push(`El monto está en ${it.img.mon === 'USD' ? 'dólares' : 'soles'}. Elige una cuenta en esa moneda o corrige el monto.`); if (it.img?.aviso?.[0] === x.type) it.avisos.push(it.img.aviso[1]);
+  const deudaUSD = x.type === 'owed' && it.img?.mon === 'USD'; if (deudaUSD) it.avisos.push('Las deudas van en soles y este pago fue en dólares. Regístralo como gasto y anota lo que te deben en Deudas.'); else if (otraMoneda) it.avisos.push(`El monto está en ${it.img.mon === 'USD' ? 'dólares' : 'soles'}. Elige una cuenta en esa moneda o corrige el monto.`); if (it.img?.aviso?.[0] === x.type) it.avisos.push(it.img.aviso[1]);
+  if (une && x.amount > une.amount) it.avisos.push(`Se pagó ${money(x.amount)} y la deuda es de ${money(une.amount)}: el resto es gasto tuyo.`); else if (une && x.amount > 0 && x.amount < une.amount && !une.payments?.length) it.avisos.push(`La deuda queda en ${money(x.amount)}, lo que se pagó. Antes decía ${money(une.amount)}.`);
   if (d && !d.libre && x.amount > d.open) it.avisos.push(`El pago supera lo pendiente: ${money(d.open)}.`);
   if (['got', 'gave'].includes(x.type) && x.person && !destinos(st, x).length) it.avisos.push(x.type === 'got' ? `No hay deudas pendientes de ${x.person}.` : `No hay deudas pendientes con ${x.person}.`);
-  if (it.ok && !it.img && ['expense', 'income', 'transfer'].includes(x.type) && !x.ya.replace('no', '') && st.txns.some(t => t.type === x.type && t.amount === x.amount && t.date === x.date && t.accountId === x.acc)) it.avisos.push('Ya hay uno con el mismo monto, fecha y cuenta.');
-  else if (it.ok && !it.img && ['expense', 'income'].includes(x.type) && !x.ya.replace('no', '')) { const t = st.txns.find(t => t.type === x.type && t.date === x.date && accCur(st, t.accountId) === accCur(st, x.acc) && (comparten(t.note, x.note) || (x.cat && t.categoryId === x.cat)) && [t.amount, t.split?.mine || 0].some(v => v && montoCerca(v, x.amount) >= 1.5)); if (t) it.avisos.push(`Se parece a uno ya registrado: ${yaTexto(st, t)}.`); }
-  if (it.ok && (x.type === 'owed' || x.type === 'iowe') && openDebtsOf(st, x.person).some(y => y.amount === x.amount && y.date === x.date && (y.direction === 'owed_to_me') === (x.type === 'owed'))) it.avisos.push('Ya hay una deuda con el mismo monto, fecha y persona.');
+  const como = x.type === 'owed' && x.acc !== SIN_CUENTA ? 'expense' : x.type; // lo que pagó por alguien también es un pago que ya pudo registrar
+  if (it.ok && !it.img && ['expense', 'income', 'transfer'].includes(como) && !x.ya.replace('no', '') && st.txns.some(t => t.type === como && t.amount === x.amount && t.date === x.date && t.accountId === x.acc)) it.avisos.push('Ya hay uno con el mismo monto, fecha y cuenta.');
+  else if (it.ok && !it.img && ['expense', 'income'].includes(como) && !x.ya.replace('no', '')) { const t = st.txns.find(t => t.type === como && t.date === x.date && accCur(st, t.accountId) === accCur(st, x.acc) && (comparten(t.note, x.note) || (x.cat && t.categoryId === x.cat)) && [t.amount, t.split?.mine || 0].some(v => v && montoCerca(v, x.amount) >= 1.5)); if (t) it.avisos.push(`Se parece a uno ya registrado: ${yaTexto(st, t)}.`); }
+  if (it.ok && !une && (x.type === 'owed' || x.type === 'iowe') && openDebtsOf(st, x.person).some(y => y.amount === x.amount && y.date === x.date && (y.direction === 'owed_to_me') === (x.type === 'owed'))) it.avisos.push('Ya hay una deuda con el mismo monto, fecha y persona.');
   return it;
 }
 // La persona eligió un dato. Lo que dependía de él se vuelve a deducir.
 export function elegir(st, it, k, v) {
-  const x = it.txn; if (k === 'type') { if (v !== x.type) { const sirve = new Set(['amount', 'note', 'date', 'person', ...(cuentasPara(st, v).some(a => a.id === x.acc) ? ['acc'] : [])]); for (const c of Object.keys(FORMA)) if (!sirve.has(c)) x[c] = structuredClone(FORMA[c]); if (!sirve.has('acc')) x.acc = ''; it.fijo = new Set([...it.fijo].filter(c => sirve.has(c))); it.duda = new Set([...it.duda].filter(c => sirve.has(c))); x.type = v; it.pide = ['type']; if (it.img) { delete it.img.suya; ponCuenta(st, it); } } }
+  const x = it.txn; if (k === 'type') { v = tipoReal(it, v); if (v !== x.type) { const lado = ladoDe(it), sirve = new Set(['amount', 'note', 'date', 'person', ...(cuentasPara(st, v).some(a => a.id === x.acc) ? ['acc'] : []), ...(REGISTROS[v].campos.includes('cat') && tipoCat(v) === tipoCat(x.type) ? ['cat'] : [])]); for (const c of Object.keys(FORMA)) if (!sirve.has(c)) x[c] = structuredClone(FORMA[c]); if (!sirve.has('acc')) x.acc = ''; it.fijo = new Set([...it.fijo].filter(c => sirve.has(c))); it.duda = new Set([...it.duda].filter(c => sirve.has(c))); x.type = v; it.pide = ['type']; if (it.img) { if (!(lado === 'acc' && ladoDe(it) === 'acc' && it.fijo.has('acc'))) delete it.img.suya; /* la cuenta que ella eligió no se pierde al cambiar el tipo */ delete it.img.unida; ponCuenta(st, it); } } }
   else { x[k] = v; if (k === 'person' && !it.fijo.has('amount')) x.amount = null; if (k === 'person') { it.fijo.delete('target'); it.duda.delete('target'); } if (k === 'medio' && v !== 'persona') x.person = ''; if (k === 'amount') { delete it.sug.amount; x.per = null; if (it.img) it.img.mon = null; } if (it.img && k === ladoDe(it)) it.img.suya = true; if (it.img && k === 'date') it.img.rel = null; }
   it.duda.delete(k); it.fijo.add(k); return revisar(st, it);
 }
 // Une lo que la persona agregó después ("fue con Yape", "15 soles") a un registro que sigue por revisar: solo cambia lo que dijo ahora.
 export function juntar(st, it, y) {
+  const suelta = y.txn.acc === SIN_CUENTA && it.img; if (suelta) y.fijo.delete('acc'); // salió de la cuenta que muestra la captura
   if (it.img) for (const k of ['date', 'amount', ladoDe(it)]) if (y.fijo.has(k)) { if (k === 'date') it.img.rel = null; else if (k === 'amount') it.img.mon = null; else it.img.suya = true; } // igual que al elegirlo con un toque
   if (y.fijo.has('type') && y.txn.type !== it.txn.type) elegir(st, it, 'type', y.txn.type);
   for (const k of REGISTROS[it.txn.type].campos) { if (y.fijo.has(k)) { it.txn[k] = structuredClone(y.txn[k]); it.fijo.add(k); it.duda.delete(k); if (k === 'amount') { delete it.sug.amount; it.txn.per = null; } if (k === 'person') { it.fijo.delete('target'); } } else if (y.duda.has(k)) { it.duda.add(k); it.fijo.delete(k); it.txn[k] = FORMA[k]; } else if (y.sug[k]) { it.sug[k] = y.sug[k]; it.fijo.delete(k); it.txn[k] = null; } }
@@ -137,7 +153,9 @@ function guardaUno(st, it, atras) {
       if (en) { if (!t.note) t.note = en.name; en.pl ? asCuota(st, en.pl, en.i, t) : payRecurring(en.r, x.link.month, t.id); } return; }
     case 'income': addTxn(st, { ...base, type: 'income', categoryId: x.cat, ...tasa }); return;
     case 'transfer': addTxn(st, limpia({ ...base, type: 'transfer', toAccountId: x.to, toAmount: x.toAmount || undefined, rate: x.toAmount ? (accCur(st, x.acc) === 'USD' ? x.toAmount / x.amount : x.amount / x.toAmount) : undefined })); return;
-    case 'owed': case 'iowe': st.debts.push(limpia({ id: uid(), person: rememberPerson(st, x.person), direction: x.type === 'owed' ? 'owed_to_me' : 'i_owe', amount: x.amount, date: x.date, note: note || undefined, categoryId: x.type === 'iowe' && catOk(st, x) ? x.cat : undefined, payments: [], createdAt: new Date().toISOString() })); return;
+    case 'owed': if (x.acc !== SIN_CUENTA) { const d = porCompletar(st, x), t = addTxn(st, limpia({ ...base, type: 'expense', categoryId: x.cat, split: { mine: d ? Math.max(0, x.amount - d.amount) : 0 } })); if (!d) { st.debts.push(limpia({ id: uid(), person: rememberPerson(st, x.person), direction: 'owed_to_me', amount: x.amount, date: x.date, note: note || undefined, txnId: t.id, payments: [], createdAt: new Date().toISOString() })); return; }
+      const antes = d.amount; d.txnId = t.id; if (x.amount < antes && !d.payments?.length) d.amount = x.amount; atras.push(S => { const y = byId(S.debts, d.id); if (y) { delete y.txnId; y.amount = antes; } }); return; } // falls through: solo la deuda
+    case 'iowe': st.debts.push(limpia({ id: uid(), person: rememberPerson(st, x.person), direction: x.type === 'owed' ? 'owed_to_me' : 'i_owe', amount: x.amount, date: x.date, note: note || undefined, categoryId: x.type === 'iowe' && catOk(st, x) ? x.cat : undefined, payments: [], createdAt: new Date().toISOString() })); return;
     case 'lend': case 'borrow': { const person = rememberPerson(st, x.person), t = addTxn(st, { ...base, type: x.type, note: note || 'Préstamo', person, source: 'prestamo' }); st.debts.push(limpia({ id: uid(), person, direction: x.type === 'lend' ? 'owed_to_me' : 'i_owe', amount: x.amount, date: x.date, note: note || undefined, txnId: t.id, payments: [], createdAt: new Date().toISOString() })); return; }
     case 'got': case 'gave': case 'cuota': { const d = destino(st, x);
       if (d.pl) { if (yaEsta) return unir(t => asCuota(st, d.pl, d.i, t)); payCuota(st, d.pl, d.i, { amount: x.amount, accountId: x.acc, date: x.date }); return; }
@@ -155,7 +173,7 @@ function guardaUno(st, it, atras) {
 // Devuelve { ok, n, deshacer(st) }, o { ok: false, it } con el primero que no se puede guardar.
 export function guardar(st, items) {
   const copia = structuredClone(st); // lo que se vio en pantalla es lo que se guarda: aquí ya no se deduce nada
-  for (const it of items) { const y = structuredClone({ ...it, posible: null }); for (const k of REGISTROS[y.txn.type].campos) if (!y.duda.has(k) && k !== 'ya') y.fijo.add(k); revisar(copia, y); if (!y.ok) return { ok: false, it, falta: y.falta }; guardaUno(copia, y, []); }
+  for (const it of items) { const y = structuredClone({ ...it, posible: null }); for (const k of camposDe(y.txn)) if (!y.duda.has(k) && k !== 'ya') y.fijo.add(k); revisar(copia, y); if (!y.ok) return { ok: false, it, falta: y.falta }; guardaUno(copia, y, []); }
   const L = ['txns', 'debts', 'plans', 'goals', 'recurring', 'people'], antes = Object.fromEntries(L.map(k => [k, new Set((st[k] ||= []).map(y => y.id))])), atras = []; for (const it of items) guardaUno(st, it, atras);
   const nuevos = Object.fromEntries(L.map(k => [k, new Set(st[k].filter(y => !antes[k].has(y.id)).map(y => y.id))]));
   return { ok: true, n: items.length, txns: [...nuevos.txns], deshacer(S) { for (const f of [...atras].reverse()) f(S); removeTxns(S, S.txns.filter(t => nuevos.txns.has(t.id))); for (const k of L.slice(1)) if (S[k]?.some(y => nuevos[k].has(y.id))) S[k] = S[k].filter(y => !nuevos[k].has(y.id)); } };

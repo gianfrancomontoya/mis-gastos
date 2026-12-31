@@ -86,6 +86,12 @@ En una tarjeta, un saldo negativo es deuda.
 | `repay` | Pagó una deuda suya | No |
 | `borrow` | Le entró el dinero de un préstamo | No |
 
+**Si pagó algo que otra persona le debe completo**, son dos registros unidos, nunca uno solo: el `expense` en la cuenta con la que
+pagó, con `split: { mine: 0 }`, y la deuda `owed_to_me` del mismo monto con `txnId` = id de ese gasto. Así la cuenta o la tarjeta
+baja lo que de verdad se pagó y nada suma a sus gastos. Si no dijo con qué pagó, preguntarle. Una deuda sin `txnId` es solo para lo
+que no salió de ninguna cuenta suya (una deuda de antes, un saldo de otra app). Un pago que le hacen y ya está registrado, aunque sea
+en varias partes, no es una deuda nueva.
+
 ### Presupuesto de una categoría (`budgets`)
 ```
 { from: { "<AAAA-MM>": céntimos },    // desde ese mes en adelante, hasta la siguiente marca

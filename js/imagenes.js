@@ -7,7 +7,7 @@ import { norm, today, validIso, addDays, parseAmount, money } from './util.js';
 import { byId, accCur, nombreCuenta, cuentaDudosa, TYPES, daysBetween, openDebtsOf, peopleList } from './model.js';
 import { limpio, esOrden } from './claude.js';
 import { parecido, montoCerca, comparten, DIAS_PROCESO } from './cuadrar.js';
-import { REGISTROS, nuevoRegistro, revisar, destinos, ladoDe, ponCuenta, categoriaDeAntes, yaTexto } from './registro.js';
+import { REGISTROS, unirADeuda, nuevoRegistro, revisar, destinos, ladoDe, ponCuenta, categoriaDeAntes, yaTexto } from './registro.js';
 
 export const MAX_FILAS = 60; // filas por consulta; cuántas imágenes caben en cada una, en js/conversar.js
 const MAX_MONTO = 100_000_000;
@@ -144,19 +144,25 @@ function entreImagenes(items) {
 // Todo lo demás que se parezca (monto redondeado, otra cuenta, fecha cercana, una deuda sin movimiento, o lo que encontró Claude en js/cuadrar.js) lo decide ella: nunca se descarta solo.
 // Es uno a uno: un movimiento registrado explica una sola fila. Se puede llamar las veces que haga falta.
 // `propios`: ids de lo que se guardó en esta misma revisión. Con ellos, y con un pago que se repite igual cada pocos días (un pasaje), una fecha cercana no dice nada.
+const vagoNombre = t => pal(t).every(x => GENERICO.test(x));
+// Las partes que juntas dan justo ese monto, dos o más. Pocas por persona y día, así que se prueban todas
+function suman(l, v, monto) { const p = l.slice(0, 10); for (let b = (1 << p.length) - 1; b > 0; b--) { const s = p.filter((_, i) => b & (1 << i)); if (s.length > 1 && s.reduce((t, e) => t + monto(e), 0) === v) return s; } return null; }
 const enVentana = (antes, despues) => { const d = daysBetween(antes, despues); return d >= -1 && d <= DIAS_PROCESO; };
 export function repetidos(st, todos, propios = null) {
   const items = todos.filter(it => it.img); for (const it of items) { const m = it.img; if (!m.leido) m.leido = it.txn.amount; delete m.dup; delete m.cobrado; delete m.par; it.rep = null; it.parecido = null; it.falta = it.falta.filter(k => k !== 'rep' && k !== 'pro'); }
   entreImagenes(items); // el pago de una tarjeta visto en sus dos capturas ya dice de dónde salió y a dónde llegó
   for (const it of items) if (it.img.par && !it.txn.to && it.img.par !== it.txn.acc) { it.txn.to = it.img.par; it.fijo.add('to'); it.duda.delete('to'); revisar(st, it); }
   // Una deuda anotada sin movimiento ("Ana me debe 30") y la parte propia de un gasto dividido también cuentan como registradas
-  let libres = [...efectos(st).map(e => ({ ...e, mia: e.t.split?.mine || 0 })), ...st.debts.filter(d => !d.txnId && d.amount > 0).map(d => ({ t: { id: `d:${d.id}`, deuda: true, note: `${d.direction === 'owed_to_me' ? `${d.person} te debe` : `Le debes a ${d.person}`}${d.note ? `: ${d.note}` : ''}`, amount: d.amount, date: d.date, accountId: '', categoryId: d.categoryId }, date: d.date, por: {}, mia: d.amount }))];
+  const unidas = new Set(items.map(it => it.txn.deuda).filter(Boolean)); let libres = [...efectos(st).map(e => ({ ...e, mia: e.t.split?.mine || 0 })), ...st.debts.filter(d => !d.txnId && d.amount > 0 && !unidas.has(d.id)).map(d => ({ t: { id: `d:${d.id}`, deuda: d.id, note: `${d.direction === 'owed_to_me' ? `${d.person} te debe` : `Le debes a ${d.person}`}${d.note ? `: ${d.note}` : ''}`, amount: d.amount, date: d.date, accountId: '', categoryId: d.categoryId }, date: d.date, por: {}, mia: d.amount }))];
   const fila = it => { const x = it.txn, m = it.img, acc = REGISTROS[x.type].campos.includes(ladoDe(it)) && byId(st.accounts, x[ladoDe(it)]) ? x[ladoDe(it)] : ''; return x.amount ? { it, acc, date: x.date, v: x.amount, sig: m.entra === null ? 0 : m.entra ? 1 : -1, cur: acc ? accCur(st, acc) : m.mon || 'PEN', nombre: m.nombre || '', note: x.note || '', men: !!m.men, cat: x.cat } : null; };
   const signo = (f, v) => !f.sig || Math.sign(v) === f.sig, toma = e => { libres = libres.filter(y => y !== e); return e; }, cerca = f => (a, b) => Math.abs(daysBetween(a.date, f.date)) - Math.abs(daysBetween(b.date, f.date)) || Number(mismoNombre(b.t.note, f.nombre)) - Number(mismoNombre(a.t.note, f.nombre));
   // Los montos de un registrado que esta fila podría explicar: lo que movió su cuenta o, si es otra o no se sabe, cualquiera en la misma moneda; y su parte, si fue compartido
   const montos = (f, e) => [...Object.entries(e.por).filter(([id, v]) => accCur(st, id) === f.cur && signo(f, v)).map(([, v]) => v), ...(e.mia && f.cur === 'PEN' && f.sig <= 0 ? [e.mia] : [])], fecha = f => !f.it.falta.includes('date');
-  let filas = items.filter(it => !it.img.dup || it.img.dec === 'igual').map(fila).filter(Boolean);
+  let filas = items.filter(it => (!it.img.dup || it.img.dec === 'igual') && !it.img.unida).map(fila).filter(Boolean);
   filas = filas.filter(f => { if (!f.acc) return true; const e = libres.filter(e => e.date === f.date && signo(f, e.por[f.acc] || 0) && Math.abs(e.por[f.acc] || 0) === f.v).sort(cerca(f))[0]; if (!e) return true; toma(e); f.it.rep = { t: e.t, texto: `Ya registrado: ${yaTexto(st, e.t)}` }; return false; });
+  // Un solo pago de alguien pudo cerrar varias deudas y quedar anotado en partes, una por deuda: el banco muestra la suma
+  filas = filas.filter(f => { if (!f.acc || !fecha(f)) return true; const de = new Map(), cerca1 = f.nombre && !vagoNombre(f.nombre) ? e => mismoNombre(e.t.person, f.nombre) : () => true; for (const e of libres) if (e.t.person && !e.t.group && ['repay', 'reimburse'].includes(e.t.type) && Math.abs(daysBetween(e.date, f.date)) <= 1 && signo(f, e.por[f.acc] || 0) && e.por[f.acc] && cerca1(e)) { const k = `${norm(e.t.person)}|${e.t.type}`; de.set(k, [...(de.get(k) || []), e]); }
+    for (const l of de.values()) { const s = suman(l, f.v, e => Math.abs(e.por[f.acc])); if (!s) continue; s.forEach(toma); const t = { ...s[0].t, amount: f.v, note: `Pago con ${s[0].t.person}` }; if (s.every(e => e.date === f.date) && f.nombre && !vagoNombre(f.nombre)) f.it.rep = { t, ids: s.map(e => e.t.id), texto: `Ya registrado: ${yaTexto(st, t)}, en ${s.length} partes` }; else f.it.parecido = t; return false; } return true; });
   filas = filas.filter(f => { const e = libres.filter(e => e.t.proceso === true && enVentana(e.date, f.date) && montos(f, e).some(v => montoCerca(f.v, Math.abs(v)) >= 1.5) && (!f.acc || e.por[f.acc])).sort((a, b) => Math.min(...montos(f, a).map(v => Math.abs(Math.abs(v) - f.v))) - Math.min(...montos(f, b).map(v => Math.abs(Math.abs(v) - f.v))) || cerca(f)(a, b))[0]; if (!e) return true; toma(e);
     if (montos(f, e).some(v => Math.abs(v) === f.v) && comparten(e.t.note, `${f.nombre} ${f.note}`)) f.it.rep = { t: e.t, texto: `Ya registrado cuando estaba en proceso: ${yaTexto(st, e.t)}` }; else f.it.parecido = e.t; return false; });
   const vale = (f, e) => !propios?.has(e.t.id) || f.it.img.g.n > (propios.hasta ?? Infinity); // una imagen que llegó después sí se compara con lo que se acaba de guardar
@@ -164,6 +170,7 @@ export function repetidos(st, todos, propios = null) {
   const habitual = f => f.nombre && new Set(st.txns.filter(t => t.amount === f.v && t.note && (!f.acc || t.accountId === f.acc || t.toAccountId === f.acc) && Math.abs(daysBetween(t.date, f.date)) <= 60 && (mismoNombre(t.note, f.nombre) || mismoNombre(t.note, f.note))).map(t => t.date)).size >= 3;
   const pares = []; for (const f of filas) { if (!fecha(f)) continue; const solo = habitual(f); for (const e of libres) { if (!vale(f, e) || (solo && e.date !== f.date)) continue; const p = Math.max(0, ...montos(f, e).map(v => parecido(f, e, v))); if (p >= 4) pares.push([p, f, e]); } }
   for (const [, f, e] of pares.sort((a, b) => b[0] - a[0] || Math.abs(daysBetween(a[2].date, a[1].date)) - Math.abs(daysBetween(b[2].date, b[1].date)))) if (!f.it.parecido && libres.includes(e)) { toma(e); f.it.parecido = e.t; }
+  for (const it of items) if (it.parecido?.deuda && it.img.dec === 'mismo' && !it.rep && unirADeuda(st, it, it.parecido.deuda)) it.parecido = null; // la deuda ya estaba, pero su pago no
   for (const it of items) { const m = it.img; if (m.dup && !it.rep) it.rep = { texto: m.cobrado ? `Ya cobrado en la imagen ${m.dup}` : `También está en la imagen ${m.dup}` }; if (m.dec === 'igual') it.rep = null; else if (it.parecido && m.dec === 'mismo') it.rep = it.parecido.imagen ? { dicho: true, texto: `También está en la imagen ${it.parecido.imagen}` } : { t: it.parecido, dicho: true, texto: `Ya registrado: ${yaTexto(st, it.parecido)}` };
     if (!it.rep && m.proceso && m.pro === 'no') it.rep = { dicho: true, texto: 'En proceso: no se registra' };
     if (!it.rep) { if (it.parecido && m.dec !== 'igual') it.falta.push('rep'); else if (m.proceso && !m.pro) it.falta.push('pro'); } it.ok = !it.falta.length; }
