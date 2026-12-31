@@ -113,6 +113,9 @@ export function countedAmount(t) { return t.split ? t.split.mine : Math.max(0, t
 // usando el tipo de cambio guardado en el movimiento (t.rate) o el que pusiste en la app.
 // Cómo se nombra una cuenta donde no se ve su ícono: una tarjeta de crédito que se llama solo "BCP" se lee "Tarjeta BCP", para no confundirla con la cuenta de ese banco
 export const nombreCuenta = a => (!a ? '' : a.kind === 'credit' && !/tarjeta|cr[eé]dito|visa|master|amex|american|diners/i.test(a.name) ? `Tarjeta ${a.name}` : a.name);
+// Yape y Plin pagan desde una cuenta de banco, que puede llamarse de otra forma: [["Yape", esa cuenta]]. Con ellas, "15 con Yape" encuentra la cuenta
+export const billeteras = st => [['yape', 'Yape'], ['plin', 'Plin']].flatMap(([k, n]) => { const a = byId(st.accounts, st.settings.imgAcc?.[k]); return a && !a.archived && !st.accounts.some(x => !x.archived && norm(x.name).split(/[^a-z0-9]+/).includes(k)) ? [[n, a]] : []; });
+export const conBilleteras = (st, l) => [...l, ...billeteras(st).filter(([, a]) => l.includes(a)).map(([name, a]) => ({ ...a, name }))];
 export const tipoCuenta = a => (a?.kind === 'credit' ? 'Tarjeta de crédito' : a?.kind === 'invest' ? 'Inversión' : a?.currency === 'USD' ? 'En dólares' : '');
 export const accCur = (st, id) => byId(st.accounts, id)?.currency || 'PEN';
 export function usdRate(st) { return st.settings.usdRate || 0; }

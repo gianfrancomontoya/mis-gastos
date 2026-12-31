@@ -52,6 +52,12 @@ test('Claude sabe cuáles son tarjetas, y se le pide distinguirlas sin suponer',
   const r = lee(st, [img('bcp', 'tarjeta', [{ moneda: 'USD' }])]), b = v.deBorrador(st, JSON.parse(JSON.stringify(v.aBorrador({ pend: r.items, dia: '', n: 1, nimg: 1 })))); assert.deepEqual([b.pend[0].img.g.producto, b.pend[0].img.g.mon, b.propios.hasta], ['tarjeta', 'USD', 1], 'se conserva al cerrar la app');
 });
 
+test('con la cuenta llamada BCP, decir Yape sigue sirviendo: al registrar y al preguntar', async () => {
+  const st = await base(CUENTAS, { yape: 'bcp', bcp: 'bcp' }), co = await mod('consultar.js'), dat = (s, q = 'taxi') => JSON.parse(cl.pedido(s, q).split('\n').at(-1)); assert.deepEqual(dat(st).billeteras, { Yape: 'BCP' }); assert.equal(dat(await base(ANTES)).billeteras, undefined, 'si la cuenta ya se llama así, no hace falta');
+  const V = { tipo: 'gasto', fecha: null, monto: '15', categoria: 'Taxi', cuenta: 'Yape', destino: null, descripcion: 'taxi', persona: null, dividir: null, cuotas: null, cada_cuota: null, dia: null, solo_mes: false, completa: null }, lee1 = s => cl.leerRegistros(s, { registros: [V] }, 'taxi 15 con yape', 'efe').items[0]; assert.equal(lee1(st).txn.acc, 'bcp', 'aunque Claude devuelva Yape'); const sin = await base(CUENTAS, {}); assert.notEqual(lee1(sin).txn.acc, 'bcp', 'si nunca dijo de dónde sale, no se supone'); assert.ok(lee1(sin).falta.includes('acc'));
+  m.addTxn(st, { type: 'expense', amount: 1500, date: D(1), accountId: 'bcp', categoryId: st.categories.find(k => k.type === 'expense').id, note: 'Taxi' }); const h = Object.fromEntries(co.herramientas(st, m.periodOf('month')).map(y => [y.name, y])), r = await h.saldos.execute({ cuentas: ['Yape'] }); assert.match(JSON.stringify(r), /BCP/); assert.doesNotMatch(JSON.stringify(r), /Tarjeta BCP|Dólares/); assert.match(co.instrucciones(st, m.periodOf('month')), /"billeteras":\{"Yape":"BCP"\}/);
+});
+
 // ---------- En pantalla ----------
 async function app(imagenes, cuentas = ANTES, imgAcc = { yape: 'bcp', bcp: 'tar' }) {
   const st = await base(cuentas, imgAcc); let n = 0; const json = async (t, o) => (JSON.parse(t.split('\n').at(-1)).leidos ? { filas: [] } : { registros: [], otros: [], respuesta: null, quitar: [], ir_a: null, imagenes: o.images ? imagenes[n++].map((x, k) => ({ n: k + 1, ...x })) : [] });
